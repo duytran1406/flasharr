@@ -42,6 +42,8 @@ export interface SocketOptions {
   /** First reconnect delay; doubles up to `maxDelayMs`. */
   initialDelayMs: number;
   maxDelayMs: number;
+  /** Client-side dead-socket watchdog timeout; reconnects if no frames arrive. */
+  watchdogTimeoutMs: number;
   setTimer: (callback: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
   onStatus: (status: SocketStatus) => void;
@@ -65,6 +67,7 @@ const defaultOptions: SocketOptions = {
   createSocket: (url) => new WebSocket(url) as unknown as WebSocketLike,
   initialDelayMs: 1_000,
   maxDelayMs: 30_000,
+  watchdogTimeoutMs: 60_000,
   setTimer: (callback, ms) => setTimeout(callback, ms),
   clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   onStatus: () => {},
@@ -75,6 +78,7 @@ export class RealtimeSocket {
   private readonly topics = new Map<string, TopicState>();
   private socket: WebSocketLike | null = null;
   private timer: unknown = null;
+  private watchdogTimer: unknown = null;
   private delayMs: number;
 
   constructor(options: Partial<SocketOptions> = {}) {
@@ -123,19 +127,46 @@ export class RealtimeSocket {
     socket.onopen = () => {
       this.delayMs = this.options.initialDelayMs;
       this.options.onStatus('open');
+      this.resetWatchdog();
       for (const [topic, state] of this.topics) this.sendSubscribe(topic, state);
     };
-    socket.onmessage = (event) => this.receive(event.data);
+    socket.onmessage = (event) => {
+      this.resetWatchdog();
+      this.receive(event.data);
+    };
     socket.onerror = () => {};
     socket.onclose = () => {
       if (this.socket !== socket) return;
+      this.clearWatchdog();
       this.socket = null;
       if (this.topics.size > 0) this.scheduleReconnect();
       else this.options.onStatus('idle');
     };
   }
 
+  private resetWatchdog(): void {
+    this.clearWatchdog();
+    if (!this.socket || this.options.watchdogTimeoutMs <= 0) return;
+    const watched = this.socket;
+    this.watchdogTimer = this.options.setTimer(() => {
+      this.watchdogTimer = null;
+      if (this.socket !== watched) return;
+      this.socket = null;
+      watched.close(4000);
+      if (this.topics.size > 0) this.scheduleReconnect();
+      else this.options.onStatus('idle');
+    }, this.options.watchdogTimeoutMs);
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdogTimer !== null) {
+      this.options.clearTimer(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
   private scheduleReconnect(): void {
+    this.clearWatchdog();
     this.options.onStatus('waiting');
     const delay = this.delayMs;
     this.delayMs = Math.min(this.delayMs * 2, this.options.maxDelayMs);
@@ -146,6 +177,7 @@ export class RealtimeSocket {
   }
 
   private shutDown(): void {
+    this.clearWatchdog();
     if (this.timer !== null) {
       this.options.clearTimer(this.timer);
       this.timer = null;

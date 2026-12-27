@@ -5,6 +5,7 @@ mod acquisition_files;
 mod acquisition_rows;
 mod acquisitions;
 mod catalog;
+mod dubbing_webhook_outbox;
 pub mod embedded_library;
 mod metadata_cache;
 mod plugin_instances;
@@ -15,6 +16,7 @@ mod users;
 
 pub use acquisitions::SqliteAcquisitionRepo;
 pub use catalog::{CatalogSource, SqliteCatalogIndex, SqliteCatalogSourceRepo};
+pub use dubbing_webhook_outbox::SqliteDubbingWebhookOutboxRepo;
 pub use embedded_library::SqliteEmbeddedLibraryRepo;
 pub use metadata_cache::SqliteMetadataCache;
 pub use plugin_instances::SqlitePluginInstanceRepo;

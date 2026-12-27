@@ -15,7 +15,7 @@ pub use migrate::{Migration, MIGRATIONS};
 pub use pool::Store;
 pub use repos::{
     embedded_library, CatalogSource, SqliteAcquisitionRepo, SqliteCatalogIndex,
-    SqliteCatalogSourceRepo, SqliteEmbeddedLibraryRepo, SqliteMetadataCache,
-    SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo,
-    SqliteUserRepo,
+    SqliteCatalogSourceRepo, SqliteDubbingWebhookOutboxRepo, SqliteEmbeddedLibraryRepo,
+    SqliteMetadataCache, SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo,
+    SqliteSettingsRepo, SqliteUserRepo,
 };

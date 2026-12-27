@@ -138,15 +138,16 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
     expect(body).toContain('Completed');
     expect(body).toContain('Failed');
 
-    // Typed pool badge + 7-phase chunk progress strip
+    // Typed pool badge + 8-segment phase progress strip
     expect(body).toContain('TTS_SYNTH');
-    expect(body).toContain('P0');
-    expect(body).toContain('G1');
-    expect(body).toContain('C1');
-    expect(body).toContain('L1');
-    expect(body).toContain('T1');
-    expect(body).toContain('M1');
-    expect(body).toContain('P2');
+    expect(body).toContain('Probe');
+    expect(body).toContain('Sep');
+    expect(body).toContain('ASR');
+    expect(body).toContain('Diar');
+    expect(body).toContain('LLM');
+    expect(body).toContain('TTS');
+    expect(body).toContain('Mix');
+    expect(body).toContain('Pub');
 
     // Human-readable stage badges (not raw snake_case)
     expect(body).toContain('TTS Synth');

@@ -58,6 +58,11 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "user_roles",
         sql: include_str!("../migrations/0008_user_roles.sql"),
     },
+    Migration {
+        version: 9,
+        name: "dubbing_webhook_outbox",
+        sql: include_str!("../migrations/0009_dubbing_webhook_outbox.sql"),
+    },
 ];
 
 const CREATE_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (

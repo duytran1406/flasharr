@@ -101,9 +101,6 @@ impl DubbingClient for HttpDubbingClient {
             .request(Self::to_reqwest_method(method), url)
             .bearer_auth(api_key.expose())
             .header(header::ACCEPT, "application/json");
-        if path_and_query.starts_with("/api/v1/subtitles/generate") {
-            req = req.timeout(Duration::from_secs(600));
-        }
         if let Some(payload) = body {
             req = req.json(&payload);
         }
@@ -139,6 +136,41 @@ impl DubbingClient for HttpDubbingClient {
             .bytes()
             .await
             .map_err(|err| transport_error("dubarr", "stream body", &err))?
+            .to_vec();
+        Ok(DubbingBinaryResponse {
+            status,
+            content_type,
+            bytes,
+        })
+    }
+
+    async fn request_raw_json(
+        &self,
+        base_url: &str,
+        api_key: &Secret,
+        path_and_query: &str,
+    ) -> Result<DubbingBinaryResponse, CoreError> {
+        let url = Self::build_url(base_url, path_and_query)?;
+        let resp = self
+            .client
+            .get(url)
+            .bearer_auth(api_key.expose())
+            .header(header::ACCEPT, "application/json")
+            .send()
+            .await
+            .map_err(|err| transport_error("dubarr", "raw json request", &err))?;
+        let status = resp.status().as_u16();
+        let content_type = resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .filter(|ct| !ct.trim().is_empty())
+            .unwrap_or("application/json")
+            .to_owned();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|err| transport_error("dubarr", "raw json body", &err))?
             .to_vec();
         Ok(DubbingBinaryResponse {
             status,

@@ -34,7 +34,8 @@ class FakeSocket implements WebSocketLike {
 
 function setup() {
   const sockets: FakeSocket[] = [];
-  const timers: { callback: () => void; ms: number }[] = [];
+  const timers: { id: number; callback: () => void; ms: number; cleared: boolean }[] = [];
+  let nextId = 1;
   const realtime = new RealtimeSocket({
     url: () => 'ws://test/api/ws',
     createSocket: () => {
@@ -43,10 +44,14 @@ function setup() {
       return socket;
     },
     setTimer: (callback, ms) => {
-      timers.push({ callback, ms });
-      return timers.length;
+      const id = nextId++;
+      timers.push({ id, callback, ms, cleared: false });
+      return id;
     },
-    clearTimer: () => {},
+    clearTimer: (handle) => {
+      const entry = timers.find((t) => t.id === handle);
+      if (entry) entry.cleared = true;
+    },
   });
   return { realtime, sockets, timers };
 }
@@ -129,14 +134,31 @@ describe('RealtimeSocket', () => {
       timers.at(-1)?.callback();
       sockets.at(-1)?.drop();
     }
-    expect(timers.map((t) => t.ms).slice(0, 7)).toEqual([
+    const reconnectTimers = timers.filter((t) => t.ms !== 60_000);
+    expect(reconnectTimers.map((t) => t.ms).slice(0, 7)).toEqual([
       1000, 2000, 4000, 8000, 16000, 30000, 30000,
     ]);
-    expect(timers.length).toBe(13);
-    timers.at(-1)?.callback();
+    expect(reconnectTimers.length).toBe(13);
+    reconnectTimers.at(-1)?.callback();
     const last = sockets.at(-1)!;
     last.open();
     expect(last.sent).toEqual([{ type: 'subscribe', topic: 'acquisition', after: 7 }]);
+  });
+
+  it('closes a stale socket and schedules reconnect when the 60s watchdog fires', () => {
+    const { realtime, sockets, timers } = setup();
+    realtime.subscribe('dubbing', handlers());
+    sockets[0].open();
+    const watchdog = timers.find((t) => t.ms === 60_000 && !t.cleared);
+    expect(watchdog).toBeDefined();
+    watchdog?.callback();
+    expect(sockets[0].closed).toBe(true);
+    const reconnect = timers.find((t) => t.ms === 1_000);
+    expect(reconnect).toBeDefined();
+    reconnect?.callback();
+    expect(sockets).toHaveLength(2);
+    sockets[1].open();
+    expect(sockets[1].sent).toEqual([{ type: 'subscribe', topic: 'dubbing' }]);
   });
 
   it('asks handlers to reload on resync and starts over from the server position', () => {

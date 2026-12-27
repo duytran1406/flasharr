@@ -1176,15 +1176,20 @@
 
 {#snippet phaseChunkStrip(job: NormalizedQueueJob)}
   {@const chunks = buildPhaseChunks(job)}
-  <div class="dq-chunks" aria-label="Pipeline phase progress">
+  <div
+    class="dq-chunks dq-chunks--8"
+    role="group"
+    aria-label="8-segment pipeline phase progress: Probe, Sep, ASR, Diar, LLM, TTS, Mix, Pub"
+  >
     {#each chunks as chunk (chunk.code)}
-      <span
+      <div
         class="dq-chunk"
         data-state={chunk.state}
-        title={`${chunk.code} ${chunk.label} (${chunk.pool}): ${chunk.state}`}
+        title={`${chunk.code} · ${chunk.label} (${chunk.pool}): ${chunk.state}`}
       >
-        {chunk.code}
-      </span>
+        <span class="dq-chunk-bar" aria-hidden="true"></span>
+        <span class="dq-chunk-label">{chunk.code}</span>
+      </div>
     {/each}
   </div>
 {/snippet}
@@ -2479,57 +2484,102 @@
   }
 
   .dq-chunks {
-    display: inline-flex;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 2px;
-    margin-top: 3px;
+    width: 100%;
+    margin-top: 4px;
   }
 
   .dq-chunk {
-    display: inline-flex;
+    position: relative;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 14px;
-    padding: 0 3px;
-    border: 1px solid var(--cui-line);
-    background: color-mix(in srgb, var(--cui-surface-0) 70%, transparent);
+    gap: 2px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--cui-text-tertiary);
     font-family: var(--cui-font-mono);
-    font-size: 8.5px;
+    font-size: 7.5px;
     font-weight: 700;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     line-height: 1;
   }
 
+  .dq-chunk-bar {
+    display: block;
+    width: 100%;
+    height: 4px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--cui-line-strong) 55%, var(--cui-surface-0));
+    transition: background-color 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .dq-chunk-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
   .dq-chunk[data-state='done'] {
-    border-color: color-mix(in srgb, var(--cui-success) 45%, transparent);
-    background: color-mix(in srgb, var(--cui-success) 16%, transparent);
     color: var(--cui-success);
   }
 
+  .dq-chunk[data-state='done'] .dq-chunk-bar {
+    background: var(--cui-success);
+  }
+
   .dq-chunk[data-state='active'] {
-    border-color: color-mix(in srgb, var(--cui-primary) 60%, transparent);
-    background: color-mix(in srgb, var(--cui-primary) 22%, transparent);
     color: var(--cui-primary);
   }
 
+  .dq-chunk[data-state='active'] .dq-chunk-bar {
+    background: linear-gradient(
+      90deg,
+      var(--cui-primary) 0%,
+      color-mix(in srgb, var(--cui-primary) 60%, white) 50%,
+      var(--cui-primary) 100%
+    );
+    background-size: 200% 100%;
+    animation: dq-chunk-pulse 1.6s ease-in-out infinite;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cui-primary) 50%, transparent);
+  }
+
   .dq-chunk[data-state='waiting'] {
-    border-color: color-mix(in srgb, var(--cui-info) 45%, transparent);
-    background: color-mix(in srgb, var(--cui-info) 14%, transparent);
     color: var(--cui-info);
   }
 
+  .dq-chunk[data-state='waiting'] .dq-chunk-bar {
+    background: color-mix(in srgb, var(--cui-info) 65%, transparent);
+  }
+
   .dq-chunk[data-state='paused'] {
-    border-color: color-mix(in srgb, var(--cui-warning) 55%, transparent);
-    background: color-mix(in srgb, var(--cui-warning) 18%, transparent);
     color: var(--cui-warning);
   }
 
+  .dq-chunk[data-state='paused'] .dq-chunk-bar {
+    background: var(--cui-warning);
+  }
+
   .dq-chunk[data-state='error'] {
-    border-color: color-mix(in srgb, var(--cui-danger) 55%, transparent);
-    background: color-mix(in srgb, var(--cui-danger) 18%, transparent);
     color: var(--cui-danger);
+  }
+
+  .dq-chunk[data-state='error'] .dq-chunk-bar {
+    background: var(--cui-danger);
+  }
+
+  @keyframes dq-chunk-pulse {
+    0%, 100% {
+      background-position: 0% 50%;
+    }
+    50% {
+      background-position: 100% 50%;
+    }
   }
 
   .dq-bulk-float {

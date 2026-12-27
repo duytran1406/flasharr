@@ -103,6 +103,8 @@ export class DubbingStore {
   activityLogByJobId = $state<Record<string, DubbingStageLogEntry[]>>({});
   lastEvent = $state<DubbingLiveEvent | null>(null);
   lastEventAt = $state<number | null>(null);
+  connectionState = $state<'connected' | 'disconnected' | 'reconnecting' | 'unknown'>('unknown');
+  connectionMessage = $state<string | null>(null);
 
   probeStatusByPath = $state<Record<string, string>>({});
   probeInfoByPath = $state<Record<string, DubbingPathProbeInfo>>({});
@@ -779,11 +781,10 @@ export class DubbingStore {
 
   handleWsEvents(items: EventItem[]): void {
     let shouldHydrate = false;
-    let sawDubbingEvent = false;
+    let sawStructuralChange = false;
     for (const item of items) {
       const ev = item.event;
       if (ev.kind !== 'dubbing_event') continue;
-      sawDubbingEvent = true;
       let payload: Record<string, unknown> = {};
       try {
         const parsed = JSON.parse(ev.payload_json) as unknown;
@@ -791,6 +792,43 @@ export class DubbingStore {
       } catch {
         payload = {};
       }
+      const unwrapped =
+        payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+          ? (payload.data as Record<string, unknown>)
+          : payload;
+
+      if (ev.event_type === 'dubbing.connection_state') {
+        const rawState = String(unwrapped.state ?? ev.status ?? '').trim().toLowerCase();
+        if (rawState === 'connected' || rawState === 'disconnected' || rawState === 'reconnecting') {
+          this.connectionState = rawState;
+        }
+        this.connectionMessage = ev.message ?? (typeof unwrapped.message === 'string' ? unwrapped.message : null);
+        this.lastEventAt = Date.now();
+        continue;
+      }
+
+      if (ev.event_type === 'pool.telemetry') {
+        const nextLanes =
+          unwrapped.lanes && typeof unwrapped.lanes === 'object' && !Array.isArray(unwrapped.lanes)
+            ? (unwrapped.lanes as Record<string, unknown>)
+            : unwrapped;
+        const prevHealth: DubbingHealthResponse = this.health ?? { status: 'ok' };
+        const prevLanes =
+          prevHealth.lanes && typeof prevHealth.lanes === 'object'
+            ? (prevHealth.lanes as Record<string, unknown>)
+            : {};
+        this.health = {
+          ...prevHealth,
+          lanes: {
+            ...prevLanes,
+            ...nextLanes,
+          },
+        };
+        this.healthError = null;
+        this.lastEventAt = Date.now();
+        continue;
+      }
+
       const live: DubbingLiveEvent = {
         event_type: ev.event_type,
         batch_id: ev.batch_id,
@@ -934,11 +972,6 @@ export class DubbingStore {
         }
       }
 
-      const unwrapped =
-        live.payload.data && typeof live.payload.data === 'object' && !Array.isArray(live.payload.data)
-          ? (live.payload.data as Record<string, unknown>)
-          : live.payload;
-
       if (live.event_type === 'job.options_patched' && live.job_id) {
         const patchedOptions =
           unwrapped.options_override && typeof unwrapped.options_override === 'object'
@@ -1032,7 +1065,75 @@ export class DubbingStore {
         }
       }
 
+      if (live.event_type === 'job.delta' && live.job_id) {
+        const deltaPatch =
+          unwrapped.delta && typeof unwrapped.delta === 'object' && !Array.isArray(unwrapped.delta)
+            ? (unwrapped.delta as Record<string, unknown>)
+            : unwrapped;
+        const jobPatch: Record<string, unknown> = { ...deltaPatch };
+        if (live.status) jobPatch.status = live.status;
+        if (live.progress !== null) jobPatch.progress = live.progress;
+        if (live.error !== null) jobPatch.error = live.error;
+        if (live.message !== null) jobPatch.message = live.message;
+        const applied = this.applyJobPatchInPlace(live.job_id, jobPatch);
+        if (!applied && this.managementMounted) {
+          sawStructuralChange = true;
+        }
+        this.updateTrackedBackgroundFromEvent(live);
+        continue;
+      }
+
+      if (live.event_type === 'batch.delta' && live.batch_id) {
+        const deltaPatch =
+          unwrapped.delta && typeof unwrapped.delta === 'object' && !Array.isArray(unwrapped.delta)
+            ? (unwrapped.delta as Record<string, unknown>)
+            : unwrapped;
+        const batchPatch: Record<string, unknown> = { ...deltaPatch };
+        if (live.status) batchPatch.status = live.status;
+        if (live.progress !== null) batchPatch.progress = live.progress;
+        const applied = this.applyBatchPatchInPlace(live.batch_id, batchPatch);
+        if (!applied && this.managementMounted) {
+          sawStructuralChange = true;
+        }
+        continue;
+      }
+
+      if (live.job_id && (live.status !== null || live.progress !== null)) {
+        const progressPatch: Record<string, unknown> = {};
+        if (live.status !== null) progressPatch.status = live.status;
+        if (live.progress !== null) progressPatch.progress = live.progress;
+        if (live.error !== null) progressPatch.error = live.error;
+        const applied = this.applyJobPatchInPlace(live.job_id, progressPatch);
+        if (!applied && this.managementMounted) {
+          sawStructuralChange = true;
+        }
+      }
+
       this.updateTrackedBackgroundFromEvent(live);
+
+      const isStructuralLifecycle =
+        live.event_type === 'job.queued' ||
+        live.event_type === 'job.created' ||
+        live.event_type === 'batch.created' ||
+        live.event_type === 'batch.updated' ||
+        live.event_type === 'batch.paused' ||
+        live.event_type === 'batch.resumed' ||
+        live.event_type === 'queue.bulk' ||
+        live.event_type === 'job.held' ||
+        live.event_type === 'job.awaiting_approval' ||
+        live.event_type === 'job.completed' ||
+        live.event_type === 'job.published' ||
+        live.event_type === 'job.failed' ||
+        live.event_type === 'job.cancelled' ||
+        live.event_type === 'job.options_patched' ||
+        live.event_type === 'batch.options_patched' ||
+        live.event_type === 'settings.updated' ||
+        live.event_type === 'series_policy.updated' ||
+        live.event_type === 'series_policy.deleted';
+
+      if (isStructuralLifecycle) {
+        sawStructuralChange = true;
+      }
 
       if (
         this.activeBatchId &&
@@ -1051,7 +1152,7 @@ export class DubbingStore {
         shouldHydrate = true;
       }
     }
-    if (sawDubbingEvent && this.managementMounted) {
+    if (sawStructuralChange && this.managementMounted) {
       this.scheduleManagementRefresh();
     }
     if (shouldHydrate && this.activeBatchId) {
@@ -1079,6 +1180,58 @@ export class DubbingStore {
           /* Keep last known state on transient refresh error. */
         });
     }
+  }
+
+  private applyJobPatchInPlace(jobId: string, patch: Record<string, unknown>): boolean {
+    let found = false;
+    const nextBatches = this.batches.map((batch) => {
+      if (!Array.isArray(batch.jobs)) return batch;
+      let changed = false;
+      const nextJobs = batch.jobs.map((job) => {
+        if (jobIdOf(job) !== jobId) return job;
+        changed = true;
+        found = true;
+        return { ...job, ...patch } as DubbingJobRecord;
+      });
+      return changed ? ({ ...batch, jobs: nextJobs } as DubbingBatchRecord) : batch;
+    });
+    if (found) {
+      this.batches = nextBatches;
+    }
+    if (this.selectedDetailJobId === jobId && this.selectedJobDetail) {
+      this.selectedJobDetail = { ...this.selectedJobDetail, ...patch } as DubbingJobDetail;
+      found = true;
+    }
+    if (this.activeBatch && Array.isArray(this.activeBatch.jobs)) {
+      let activeChanged = false;
+      const nextJobs = (this.activeBatch.jobs as DubbingJobRecord[]).map((job) => {
+        if (jobIdOf(job) !== jobId) return job;
+        activeChanged = true;
+        found = true;
+        return { ...job, ...patch } as DubbingJobRecord;
+      });
+      if (activeChanged) {
+        this.activeBatch = { ...this.activeBatch, jobs: nextJobs };
+      }
+    }
+    return found;
+  }
+
+  private applyBatchPatchInPlace(batchId: string, patch: Record<string, unknown>): boolean {
+    let found = false;
+    const nextBatches = this.batches.map((batch) => {
+      if (batchIdOf(batch) !== batchId) return batch;
+      found = true;
+      return { ...batch, ...patch } as DubbingBatchRecord;
+    });
+    if (found) {
+      this.batches = nextBatches;
+    }
+    if (this.activeBatchId === batchId && this.activeBatch) {
+      this.activeBatch = { ...this.activeBatch, ...patch };
+      found = true;
+    }
+    return found;
   }
 
   private updateTrackedBackgroundFromEvent(live: DubbingLiveEvent): void {
@@ -1345,6 +1498,8 @@ export class DubbingStore {
     this.activityLogByJobId = {};
     this.lastEvent = null;
     this.lastEventAt = null;
+    this.connectionState = 'unknown';
+    this.connectionMessage = null;
     this.probeStatusByPath = {};
     this.probeInfoByPath = {};
     this.activePhaseByPath = {};

@@ -5,6 +5,7 @@
 pub mod client;
 pub mod expand;
 pub mod models;
+pub mod outbox;
 pub mod service;
 
 pub use client::DubbingClient;
@@ -16,6 +17,7 @@ pub use models::{
     ExpandedDubbingItem, ExpandedDubbingScope, ProbedTrackSummary, SyncRosterRequest,
     UpdateDubbingConfig, DUBBING_API_KEY_NAME, DUBBING_SECRET_SCOPE,
 };
+pub use outbox::{DubbingWebhookOutboxRow, DubbingWebhookOutboxStore};
 pub use service::DubbingService;
 
 #[cfg(test)]

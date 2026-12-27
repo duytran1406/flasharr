@@ -648,3 +648,281 @@ async fn notify_imported_media_omits_legacy_pipeline_settings_even_when_configur
     assert!(body.get("unknown_rate_threshold").is_none());
     assert!(body.get("budget_cap_usd").is_none());
 }
+
+#[tokio::test]
+async fn health_probe_hysteresis_requires_three_consecutive_failures() {
+    let bus = Arc::new(EventBus::new(16, 16));
+    let settings = Arc::new(
+        SettingsService::new(Arc::new(InMemorySettingsRepo::new()), bus)
+            .with_section::<crate::app::settings::DubbingSettings>(),
+    );
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let catalog = seeded_catalog().await;
+    let client = Arc::new(FakeDubbingClient::new(200));
+    let svc = DubbingService::new(
+        settings,
+        secrets,
+        catalog as _,
+        Arc::clone(&client) as _,
+        None,
+    );
+    svc.update_config(UpdateDubbingConfig {
+        enabled: true,
+        url: "http://dubarr.local:8787".to_owned(),
+        api_key: Some("k-test".to_owned()),
+        ..UpdateDubbingConfig::default()
+    })
+    .await
+    .unwrap();
+
+    // First probe succeeds and caches `true`.
+    assert!(svc.is_capability_active().await);
+    *client.health_status.lock().unwrap() = 503;
+
+    // 1st and 2nd explicit failures keep returning cached `true` (hysteresis).
+    let _ = svc.health().await.unwrap();
+    assert!(svc.is_capability_active().await);
+    let _ = svc.health().await.unwrap();
+    assert!(svc.is_capability_active().await);
+
+    // 3rd consecutive failure flips cached health to `false`.
+    let _ = svc.health().await.unwrap();
+    assert!(!svc.is_capability_active().await);
+}
+
+#[tokio::test]
+async fn update_config_commits_secret_before_broadcasting_settings_changed() {
+    use crate::ports::SecretStore;
+    let bus = Arc::new(EventBus::new(16, 16));
+    let mut rx = bus.receiver();
+    let settings = Arc::new(
+        SettingsService::new(Arc::new(InMemorySettingsRepo::new()), Arc::clone(&bus))
+            .with_section::<crate::app::settings::DubbingSettings>(),
+    );
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let catalog = seeded_catalog().await;
+    let client = Arc::new(FakeDubbingClient::new(200));
+    let svc = DubbingService::new(
+        settings,
+        Arc::clone(&secrets) as _,
+        catalog as _,
+        client as _,
+        None,
+    );
+
+    let secrets_check = Arc::clone(&secrets);
+    let watcher = tokio::spawn(async move {
+        let env = rx.recv().await.unwrap();
+        assert!(matches!(
+            env.event,
+            crate::domain::event::DomainEvent::SettingsChanged { ref section } if section == "dubbing"
+        ));
+        secrets_check
+            .get(DUBBING_SECRET_SCOPE, DUBBING_API_KEY_NAME)
+            .await
+            .unwrap()
+            .map(|s| s.expose().to_owned())
+    });
+
+    svc.update_config(UpdateDubbingConfig {
+        enabled: true,
+        url: "http://dubarr.local:8787".to_owned(),
+        api_key: Some("k-committed-first".to_owned()),
+        ..UpdateDubbingConfig::default()
+    })
+    .await
+    .unwrap();
+
+    let observed = watcher.await.unwrap();
+    assert_eq!(observed.as_deref(), Some("k-committed-first"));
+}
+
+#[derive(Default)]
+struct InMemoryOutbox {
+    rows: std::sync::Mutex<Vec<crate::app::dubbing::DubbingWebhookOutboxRow>>,
+    sent: std::sync::Mutex<Vec<String>>,
+    failed: std::sync::Mutex<Vec<(i64, u32, String)>>,
+    next_id: std::sync::Mutex<i64>,
+}
+
+#[async_trait]
+impl crate::app::dubbing::DubbingWebhookOutboxStore for InMemoryOutbox {
+    async fn enqueue(
+        &self,
+        idempotency_key: &str,
+        payload_json: &str,
+        next_attempt_at_ms: i64,
+    ) -> Result<(), CoreError> {
+        let mut rows = self.rows.lock().unwrap();
+        if rows.iter().any(|r| r.idempotency_key == idempotency_key) {
+            return Ok(());
+        }
+        let mut id = self.next_id.lock().unwrap();
+        *id += 1;
+        rows.push(crate::app::dubbing::DubbingWebhookOutboxRow {
+            id: *id,
+            idempotency_key: idempotency_key.to_owned(),
+            payload_json: payload_json.to_owned(),
+            attempts: 0,
+            next_attempt_at: next_attempt_at_ms,
+            last_error: None,
+        });
+        Ok(())
+    }
+
+    async fn list_due(
+        &self,
+        now_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<crate::app::dubbing::DubbingWebhookOutboxRow>, CoreError> {
+        let rows = self.rows.lock().unwrap();
+        let sent = self.sent.lock().unwrap();
+        let failed = self.failed.lock().unwrap();
+        Ok(rows
+            .iter()
+            .filter(|r| {
+                r.next_attempt_at <= now_ms
+                    && !sent.contains(&r.idempotency_key)
+                    && !failed.iter().any(|(fid, _, _)| *fid == r.id)
+            })
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    async fn mark_sent(&self, idempotency_key: &str) -> Result<(), CoreError> {
+        self.sent.lock().unwrap().push(idempotency_key.to_owned());
+        Ok(())
+    }
+
+    async fn mark_retry(
+        &self,
+        id: i64,
+        attempts: u32,
+        next_attempt_at_ms: i64,
+        last_error: &str,
+    ) -> Result<(), CoreError> {
+        let mut rows = self.rows.lock().unwrap();
+        if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
+            row.attempts = attempts;
+            row.next_attempt_at = next_attempt_at_ms;
+            row.last_error = Some(last_error.to_owned());
+        }
+        Ok(())
+    }
+
+    async fn mark_failed(&self, id: i64, attempts: u32, last_error: &str) -> Result<(), CoreError> {
+        self.failed
+            .lock()
+            .unwrap()
+            .push((id, attempts, last_error.to_owned()));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn notify_imported_media_retries_outbox_with_same_idempotency_key() {
+    let bus = Arc::new(EventBus::new(16, 16));
+    let settings = Arc::new(
+        SettingsService::new(Arc::new(InMemorySettingsRepo::new()), bus)
+            .with_section::<crate::app::settings::DubbingSettings>(),
+    );
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let catalog = seeded_catalog().await;
+    let client = Arc::new(FakeDubbingClient::new(200));
+    *client.json_status.lock().unwrap() = 503;
+    let outbox = Arc::new(InMemoryOutbox::default());
+    let svc = DubbingService::new(
+        settings,
+        secrets,
+        Arc::clone(&catalog) as _,
+        Arc::clone(&client) as _,
+        None,
+    )
+    .with_outbox(Arc::clone(&outbox) as _);
+
+    svc.update_config(UpdateDubbingConfig {
+        enabled: true,
+        auto_dub_enabled: true,
+        api_key: Some("k-test".to_owned()),
+        ..UpdateDubbingConfig::default()
+    })
+    .await
+    .unwrap();
+
+    let series = catalog.list_series().await.unwrap().remove(0);
+    let ep_file = catalog
+        .list_files_for_series(series.id)
+        .await
+        .unwrap()
+        .remove(0);
+
+    // Initial attempt fails with 503 -> scheduled for retry with attempts=1.
+    svc.notify_imported_media(&[ep_file], false).await.unwrap();
+    let initial_key = {
+        let rows = outbox.rows.lock().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].attempts, 1);
+        assert_eq!(rows[0].last_error.as_deref(), Some("HTTP 503"));
+        rows[0].idempotency_key.clone()
+    };
+    assert!(outbox.sent.lock().unwrap().is_empty());
+
+    // Make row due now and restore Dubarr to 200 -> dispatcher succeeds reusing key.
+    outbox.rows.lock().unwrap()[0].next_attempt_at = 0;
+    *client.json_status.lock().unwrap() = 200;
+    let delivered = svc.dispatch_due_webhooks(10).await.unwrap();
+    assert_eq!(delivered, 1);
+    assert_eq!(outbox.sent.lock().unwrap().as_slice(), &[initial_key.clone()]);
+
+    let calls = client.calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        calls[0].body.as_ref().unwrap()["idempotency_key"],
+        calls[1].body.as_ref().unwrap()["idempotency_key"]
+    );
+}
+
+#[tokio::test]
+async fn verify_connection_fails_fast_on_401_and_falls_back_on_404() {
+    let bus = Arc::new(EventBus::new(16, 16));
+    let settings = Arc::new(
+        SettingsService::new(Arc::new(InMemorySettingsRepo::new()), bus)
+            .with_section::<crate::app::settings::DubbingSettings>(),
+    );
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let catalog = seeded_catalog().await;
+    let client = Arc::new(FakeDubbingClient::new(200));
+    let svc = DubbingService::new(
+        settings,
+        secrets,
+        catalog as _,
+        Arc::clone(&client) as _,
+        None,
+    );
+    svc.update_config(UpdateDubbingConfig {
+        enabled: false,
+        url: "http://dubarr.local:8787".to_owned(),
+        api_key: Some("k-bad".to_owned()),
+        ..UpdateDubbingConfig::default()
+    })
+    .await
+    .unwrap();
+
+    // 401 from /api/v1/auth/verify fails fast without hitting /api/v1/health.
+    *client.json_status.lock().unwrap() = 401;
+    let res = svc.verify_connection().await.unwrap();
+    assert_eq!(res.status, 401);
+    {
+        let calls = client.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].path, "/api/v1/auth/verify");
+    }
+
+    // 404 from /api/v1/auth/verify falls back to /api/v1/health with auth_verified=false.
+    *client.json_status.lock().unwrap() = 404;
+    let res = svc.verify_connection().await.unwrap();
+    assert_eq!(res.status, 200);
+    assert_eq!(res.body["auth_verified"], false);
+    assert!(res.body["auth_note"].as_str().unwrap().contains("404"));
+}

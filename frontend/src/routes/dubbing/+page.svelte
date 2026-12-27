@@ -1,5 +1,19 @@
 <script lang="ts">
-  import { AudioLines, ExternalLink, RefreshCw, Settings2, SlidersHorizontal } from 'lucide-svelte';
+  import {
+    AudioLines,
+    AudioWaveform,
+    BookOpen,
+    ExternalLink,
+    Pause,
+    Play,
+    RefreshCw,
+    RotateCcw,
+    Settings2,
+    SlidersHorizontal,
+    Sparkles,
+    Trash2,
+    XCircle,
+  } from 'lucide-svelte';
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/stores';
   import { onMount } from 'svelte';
@@ -28,11 +42,23 @@
   } from '$lib/api/dubbing';
   import {
     buildDubbingQueueRows,
+    buildPhaseChunks,
     formatBatchApproveToast,
+    formatStageLabel,
+    statusBadgeTone,
   } from '$lib/components/dubbing/dubbingManagementHelpers';
+  import DubbingCueStudio from '$lib/components/dubbing/DubbingCueStudio.svelte';
+  import DubbingNavRail, {
+    type DubbingNavSection,
+  } from '$lib/components/dubbing/DubbingNavRail.svelte';
   import DubbingQueueTable from '$lib/components/dubbing/DubbingQueueTable.svelte';
   import DubbingRuntimeSettingsModal from '$lib/components/dubbing/DubbingRuntimeSettingsModal.svelte';
+  import DubbingStickyTelemetryBar from '$lib/components/dubbing/DubbingStickyTelemetryBar.svelte';
   import DubbingTelemetryStrip from '$lib/components/dubbing/DubbingTelemetryStrip.svelte';
+  import {
+    LucianDetailDrawer,
+    type LucianDetailItem,
+  } from '$lib/components/dubbing/lucian';
   import DubbingSettingsCard from '$lib/components/settings/DubbingSettingsCard.svelte';
   import { capabilities } from '$lib/stores/capabilities.svelte';
   import { authStore } from '$lib/stores/auth.svelte';
@@ -47,6 +73,13 @@
   let showConnectionCard = $state(false);
   let config = $state<DubbingConfigDto | null>(null);
   let posterIndex = $state<MediaPosterIndex | null>(null);
+
+  // Wave 3 P2 layout state
+  let activeSection = $state<DubbingNavSection>('queue');
+  let navCollapsed = $state(false);
+  let drawerOpen = $state(false);
+  let drawerJobId = $state<string | null>(null);
+  let cueStudioJobId = $state<string | null>(null);
 
   type BusyActionKind = 'approve' | 'pause' | 'resume' | 'retry' | 'reconcile' | 'cancel' | 'delete';
   let busyIds = new SvelteSet<string>();
@@ -70,6 +103,12 @@
     return { label: 'Reconnecting', tone: 'warning' as const };
   });
 
+  const liveSseState = $derived.by<'connected' | 'disconnected' | 'reconnecting' | 'unknown'>(() => {
+    if (!configured || dubbingStore.healthError) return 'disconnected';
+    if (dubbingStore.connectionState !== 'unknown') return dubbingStore.connectionState;
+    return $isRealtimeConnected ? 'connected' : 'reconnecting';
+  });
+
   const lastSyncedLabel = $derived.by(() => {
     const ts = dubbingStore.lastSyncedAt;
     if (!ts) return null;
@@ -81,9 +120,61 @@
     });
   });
 
-  const queueCounts = $derived(
-    buildDubbingQueueRows(dubbingStore.batches, 'all', '', dubbingStore.liveByJobId).counts,
+  const queueView = $derived(
+    buildDubbingQueueRows(dubbingStore.batches, 'all', '', dubbingStore.liveByJobId),
   );
+  const queueCounts = $derived(queueView.counts);
+
+  const allNormalizedJobs = $derived.by(() => {
+    const list = [];
+    for (const row of queueView.rows) {
+      if (row.kind === 'single') list.push(row.job);
+      else list.push(...row.jobs);
+    }
+    return list;
+  });
+
+  const drawerItems = $derived<LucianDetailItem[]>(
+    allNormalizedJobs.map((j) => ({
+      id: j.jobId,
+      title: j.label,
+      subtitle: j.sourcePath || formatStageLabel(j.status),
+      badge: formatStageLabel(j.status),
+      avatarText: (j.label || 'EP').slice(0, 2).toUpperCase(),
+    })),
+  );
+
+  const seriesRosterSummary = $derived.by(() => {
+    const map = new Map<string, { title: string; count: number; done: number; speakers: number }>();
+    for (const b of dubbingStore.batches) {
+      const title = (typeof b.title === 'string' && b.title.trim()) || 'Untitled';
+      const existing = map.get(title) ?? { title, count: 0, done: 0, speakers: 0 };
+      const jobs = Array.isArray(b.jobs) ? b.jobs : [];
+      existing.count += jobs.length;
+      for (const j of jobs) {
+        if (!j || typeof j !== 'object') continue;
+        const jr = j as Record<string, unknown>;
+        const st = typeof jr.status === 'string' ? jr.status.toLowerCase() : '';
+        if (st === 'completed' || st === 'published' || st === 'partial') existing.done += 1;
+        const sp = typeof jr.speaker_count === 'number' ? jr.speaker_count : 0;
+        if (sp > existing.speakers) existing.speakers = sp;
+      }
+      map.set(title, existing);
+    }
+    return [...map.values()].slice(0, 24);
+  });
+
+  function openEpisodeDrawer(jobId: string) {
+    drawerJobId = jobId;
+    drawerOpen = true;
+    void dubbingStore.openJobInspector(jobId);
+  }
+
+  function openInCueStudio(jobId: string) {
+    cueStudioJobId = jobId;
+    drawerOpen = false;
+    activeSection = 'cue-studio';
+  }
 
   async function syncNow() {
     refreshing = true;
@@ -115,7 +206,7 @@
           const queryJob = $page.url.searchParams.get('job')?.trim();
           if (queryJob && queryJob !== handledQueryJob) {
             handledQueryJob = queryJob;
-            void dubbingStore.openJobInspector(queryJob);
+            openEpisodeDrawer(queryJob);
           }
         }
         return;
@@ -138,7 +229,7 @@
         const queryJob = $page.url.searchParams.get('job')?.trim();
         if (queryJob && queryJob !== handledQueryJob) {
           handledQueryJob = queryJob;
-          void dubbingStore.openJobInspector(queryJob);
+          openEpisodeDrawer(queryJob);
         }
       }
     } catch (err) {
@@ -299,6 +390,10 @@
         if (dubbingStore.selectedDetailJobId === jobId) {
           dubbingStore.closeJobInspector();
         }
+        if (drawerJobId === jobId) {
+          drawerOpen = false;
+          drawerJobId = null;
+        }
       },
       `Job ${jobId} deleted.`,
     );
@@ -319,7 +414,7 @@
       const queryJob = to.url.searchParams.get('job')?.trim();
       if (queryJob && queryJob !== handledQueryJob) {
         handledQueryJob = queryJob;
-        void dubbingStore.openJobInspector(queryJob);
+        openEpisodeDrawer(queryJob);
       }
     }
   });
@@ -346,131 +441,297 @@
   <title>Dubbing - Flasharr</title>
 </svelte:head>
 
-<div class="dubbing-page">
-  <header class="dp-head">
-    <div class="dp-status-cluster">
-      <span class="dp-title-icon" aria-hidden="true">
-        <AudioLines size={16} />
-      </span>
-      <div class="dp-title-row">
-        <h1>Dubarr</h1>
-        <Badge tone={connectionState.tone} size="xs" dot>{connectionState.label}</Badge>
-        {#if lastSyncedLabel}
-          <span class="dp-synced mono">Synced {lastSyncedLabel}</span>
-        {/if}
-      </div>
-      {#if !loading && configured}
-        <div class="dp-counters mono" aria-label="Dubbing queue summary">
-          <span>Active: <b class="c-cyan">{queueCounts.active}</b></span>
-          <span aria-hidden="true">·</span>
-          <span>Waiting: <b class="c-info">{queueCounts.waiting}</b></span>
-          <span aria-hidden="true">·</span>
-          <span>Action: <b class="c-amber">{queueCounts.paused_action}</b></span>
-          <span aria-hidden="true">·</span>
-          <span>Done: <b class="cui-ok">{queueCounts.completed}</b></span>
-          {#if queueCounts.failed > 0}
-            <span aria-hidden="true">·</span>
-            <span>Failed: <b class="c-red">{queueCounts.failed}</b></span>
+<div class="dubbing-shell">
+  <DubbingNavRail
+    {activeSection}
+    collapsed={navCollapsed}
+    activeCount={queueCounts.active}
+    actionCount={queueCounts.paused_action}
+    onSelect={(sec) => (activeSection = sec)}
+    onToggleCollapse={() => (navCollapsed = !navCollapsed)}
+  />
+
+  <main class="dubbing-main">
+    <DubbingStickyTelemetryBar
+      health={dubbingStore.health}
+      batches={dubbingStore.batches}
+      connectionState={liveSseState}
+      onOpenTelemetry={() => (activeSection = 'telemetry')}
+    />
+
+    <header class="dp-head">
+      <div class="dp-status-cluster">
+        <span class="dp-title-icon" aria-hidden="true">
+          <AudioLines size={16} />
+        </span>
+        <div class="dp-title-row">
+          <h1>Dubarr</h1>
+          <Badge tone={connectionState.tone} size="xs" dot>{connectionState.label}</Badge>
+          {#if lastSyncedLabel}
+            <span class="dp-synced mono">Synced {lastSyncedLabel}</span>
           {/if}
         </div>
-      {/if}
-    </div>
-    <div class="dp-actions">
-      {#if configured && !viewerMode}
-        <Button
-          variant="secondary"
-          size="sm"
-          onclick={() => (dubbingStore.runtimeSettingsOpen = true)}
-        >
-          <SlidersHorizontal size={15} aria-hidden="true" /> Dubarr Settings
-        </Button>
-      {/if}
-      {#if !viewerMode}
-        <Button variant="ghost" size="sm" onclick={() => (showConnectionCard = !showConnectionCard)}>
-          <Settings2 size={15} aria-hidden="true" />
-          {showConnectionCard ? 'Hide Connection' : 'Connection'}
-        </Button>
-      {/if}
-      <Button
-        variant="ghost"
-        size="sm"
-        loading={refreshing}
-        onclick={() => void (configured ? syncNow() : loadAll(false))}
-      >
-        <RefreshCw size={15} aria-hidden="true" /> Sync
-      </Button>
-    </div>
-  </header>
-
-  {#if dubbingStore.healthError}
-    <p class="dp-callout dp-callout--danger" role="alert">{dubbingStore.healthError}</p>
-  {/if}
-
-  {#if !loading && !configured}
-    <div class="bento-card dp-section dp-setup-callout">
-      <div>
-        <strong>Dubarr is not integrated yet</strong>
-        <p class="dp-sub">
-          {#if viewerMode}
-            Dubarr integration is not enabled on this server.
-          {:else}
-            Connect your Dubarr server URL and API key in Settings → Integrations, then return here to
-            monitor, configure runtime providers, and control every dubbing job.
-          {/if}
-        </p>
+        {#if !loading && configured}
+          <div class="dp-counters mono" aria-label="Dubbing queue summary">
+            <span>Active: <b class="c-cyan">{queueCounts.active}</b></span>
+            <span aria-hidden="true">·</span>
+            <span>Waiting: <b class="c-info">{queueCounts.waiting}</b></span>
+            <span aria-hidden="true">·</span>
+            <span>Action: <b class="c-amber">{queueCounts.paused_action}</b></span>
+            <span aria-hidden="true">·</span>
+            <span>Done: <b class="cui-ok">{queueCounts.completed}</b></span>
+            {#if queueCounts.failed > 0}
+              <span aria-hidden="true">·</span>
+              <span>Failed: <b class="c-red">{queueCounts.failed}</b></span>
+            {/if}
+          </div>
+        {/if}
       </div>
-      {#if !viewerMode}
-        <Button variant="primary" size="sm" href="/settings?tab=integrations">
-          <ExternalLink size={14} aria-hidden="true" /> Open Integrations
+      <div class="dp-actions">
+        {#if configured && !viewerMode}
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => (dubbingStore.runtimeSettingsOpen = true)}
+          >
+            <SlidersHorizontal size={15} aria-hidden="true" /> Dubarr Settings
+          </Button>
+        {/if}
+        {#if !viewerMode}
+          <Button variant="ghost" size="sm" onclick={() => (showConnectionCard = !showConnectionCard)}>
+            <Settings2 size={15} aria-hidden="true" />
+            {showConnectionCard ? 'Hide Connection' : 'Connection'}
+          </Button>
+        {/if}
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={refreshing}
+          onclick={() => void (configured ? syncNow() : loadAll(false))}
+        >
+          <RefreshCw size={15} aria-hidden="true" /> Sync
         </Button>
+      </div>
+    </header>
+
+    {#if dubbingStore.healthError}
+      <p class="dp-callout dp-callout--danger" role="alert">{dubbingStore.healthError}</p>
+    {/if}
+
+    {#if !loading && !configured}
+      <div class="bento-card dp-section dp-setup-callout">
+        <div>
+          <strong>Dubarr is not integrated yet</strong>
+          <p class="dp-sub">
+            {#if viewerMode}
+              Dubarr integration is not enabled on this server.
+            {:else}
+              Connect your Dubarr server URL and API key in Settings → Integrations, then return here to
+              monitor, configure runtime providers, and control every dubbing job.
+            {/if}
+          </p>
+        </div>
+        {#if !viewerMode}
+          <Button variant="primary" size="sm" href="/settings?tab=integrations">
+            <ExternalLink size={14} aria-hidden="true" /> Open Integrations
+          </Button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if !viewerMode && !loading && (showConnectionCard || !configured) && activeSection !== 'settings'}
+      <DubbingSettingsCard onSaved={() => void loadAll(false)} />
+    {/if}
+
+    {#if !loading && configured}
+      {#if activeSection === 'queue'}
+        <DubbingQueueTable
+          batches={dubbingStore.batches}
+          {posterIndex}
+          loading={dubbingStore.batchesLoading}
+          filter={dubbingStore.filter}
+          search={dubbingStore.search}
+          expandedBatches={dubbingStore.expandedBatches}
+          liveByJobId={dubbingStore.liveByJobId}
+          {busyIds}
+          {busyActions}
+          {bulkBusy}
+          readOnly={viewerMode}
+          onFilterChange={(f) => (dubbingStore.filter = f)}
+          onSearchChange={(q) => (dubbingStore.search = q)}
+          onToggleBatch={(id) => dubbingStore.toggleBatchExpanded(id)}
+          onExpandAll={() => dubbingStore.expandAllBatches()}
+          onCollapseAll={() => dubbingStore.collapseAllBatches()}
+          onOpenDetail={openEpisodeDrawer}
+          onApproveJob={handleApproveJob}
+          onApproveBatch={handleApproveBatch}
+          onPauseJob={handlePauseJob}
+          onResumeJob={handleResumeJob}
+          onPauseBatch={handlePauseBatch}
+          onResumeBatch={handleResumeBatch}
+          onBulkAction={(p) => void handleBulkAction(p)}
+          onReviewCues={openInCueStudio}
+          onCancelJob={handleCancelJob}
+          onRetryJob={handleRetryJob}
+          onReconcileTts={handleReconcileTts}
+          onDeleteJob={handleDeleteJob}
+          onCancelBatch={handleCancelBatch}
+          onDeleteBatch={handleDeleteBatch}
+        />
+
+        {#if drawerItems.length > 0}
+          <section class="dp-drawer-wrap" aria-label="Episode quick inspector drawer">
+            <LucianDetailDrawer
+              title="Episode Inspector"
+              items={drawerItems.slice(0, 12)}
+              bind:selectedId={drawerJobId}
+              bind:open={drawerOpen}
+              onselect={(item) => openEpisodeDrawer(item.id)}
+              onclose={() => (drawerOpen = false)}
+            >
+              {#snippet detail(item)}
+                {@const job = allNormalizedJobs.find((j) => j.jobId === item.id)}
+                {@const logs = dubbingStore.activityLogByJobId[item.id] ?? []}
+                {#if job}
+                  {@const chunks = buildPhaseChunks(job)}
+                  <div class="dp-drawer-body">
+                    <div class="dp-drawer-head">
+                      <strong class="dp-drawer-title">{job.label}</strong>
+                      <Badge tone={statusBadgeTone(job.status)} size="xs" mono>
+                        {formatStageLabel(job.status)}
+                      </Badge>
+                    </div>
+                    <p class="dp-drawer-path mono">{job.sourcePath || job.jobId}</p>
+
+                    <div class="dp-drawer-phases" aria-label="8-segment phase progress">
+                      {#each chunks as ch (ch.code)}
+                        <span class="dp-drawer-chip" data-state={ch.state} title={`${ch.label}: ${ch.state}`}>
+                          {ch.code}
+                        </span>
+                      {/each}
+                    </div>
+
+                    <div class="dp-drawer-actions">
+                      <Button variant="primary" size="sm" onclick={() => openInCueStudio(job.jobId)}>
+                        <AudioWaveform size={13} aria-hidden="true" /> Open in Cue Studio
+                      </Button>
+                      {#if !viewerMode && job.actions.canApprove}
+                        <Button variant="secondary" size="sm" onclick={() => handleApproveJob(job.jobId)}>
+                          <Sparkles size={13} aria-hidden="true" /> Approve
+                        </Button>
+                      {/if}
+                      {#if !viewerMode && job.actions.canPause}
+                        <Button variant="ghost" size="sm" onclick={() => handlePauseJob(job.jobId)}>
+                          <Pause size={13} aria-hidden="true" /> Pause
+                        </Button>
+                      {:else if !viewerMode && job.actions.canResume}
+                        <Button variant="ghost" size="sm" onclick={() => handleResumeJob(job.jobId)}>
+                          <Play size={13} aria-hidden="true" /> Resume
+                        </Button>
+                      {/if}
+                      {#if !viewerMode && job.actions.canRetry}
+                        <Button variant="ghost" size="sm" onclick={() => handleRetryJob(job.jobId)}>
+                          <RotateCcw size={13} aria-hidden="true" /> Retry
+                        </Button>
+                      {/if}
+                      {#if !viewerMode && job.actions.canCancel}
+                        <Button variant="ghost" size="sm" onclick={() => handleCancelJob(job.jobId)}>
+                          <XCircle size={13} aria-hidden="true" /> Cancel
+                        </Button>
+                      {/if}
+                      {#if !viewerMode && job.actions.canDelete}
+                        <Button variant="ghost" size="sm" onclick={() => handleDeleteJob(job.jobId)}>
+                          <Trash2 size={13} aria-hidden="true" /> Delete
+                        </Button>
+                      {/if}
+                    </div>
+
+                    <div class="dp-drawer-logs">
+                      <small>Recent activity ({logs.length})</small>
+                      {#if logs.length === 0}
+                        <p class="dp-muted">No live log entries yet for this episode.</p>
+                      {:else}
+                        <ul>
+                          {#each logs.slice(-8) as entry, idx (idx)}
+                            <li>
+                              <span class="mono dp-log-step">{entry.step ?? entry.status ?? 'log'}</span>
+                              <span>{entry.message ?? entry.error ?? '—'}</span>
+                            </li>
+                          {/each}
+                        </ul>
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
+              {/snippet}
+            </LucianDetailDrawer>
+          </section>
+        {/if}
+      {:else if activeSection === 'cue-studio'}
+        <DubbingCueStudio
+          batches={dubbingStore.batches}
+          initialJobId={cueStudioJobId}
+          onChanged={() => void syncNow()}
+        />
+      {:else if activeSection === 'voices'}
+        <section class="bento-card dp-section" aria-label="Voices and Series Bible">
+          <div class="dp-section-head">
+            <div class="dp-section-title">
+              <BookOpen size={17} aria-hidden="true" />
+              <div>
+                <h2>Voices &amp; Series Bible</h2>
+                <p class="dp-sub">Speaker rosters, series voiceprints, and casting policies across active batches.</p>
+              </div>
+            </div>
+            {#if !viewerMode}
+              <Button variant="secondary" size="sm" onclick={() => (dubbingStore.runtimeSettingsOpen = true)}>
+                <SlidersHorizontal size={14} aria-hidden="true" /> Configure Providers &amp; Defaults
+              </Button>
+            {/if}
+          </div>
+
+          {#if seriesRosterSummary.length === 0}
+            <p class="dp-muted">No series or movie batches found yet. Launch a dub to populate rosters.</p>
+          {:else}
+            <div class="dp-bible-grid">
+              {#each seriesRosterSummary as item (item.title)}
+                <article class="dp-bible-card">
+                  <strong>{item.title}</strong>
+                  <div class="dp-bible-meta mono">
+                    <span>{item.done}/{item.count} done</span>
+                    <span>·</span>
+                    <span>{item.speakers} speakers</span>
+                  </div>
+                </article>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {:else if activeSection === 'telemetry'}
+        <DubbingTelemetryStrip
+          health={dubbingStore.health}
+          onOpenSettings={viewerMode ? undefined : () => (dubbingStore.runtimeSettingsOpen = true)}
+        />
+      {:else if activeSection === 'settings'}
+        <section class="bento-card dp-section" aria-label="Dubarr settings">
+          <div class="dp-section-head">
+            <div>
+              <h2>Dubarr Settings</h2>
+              <p class="dp-sub">Manage server connection, API key, TTS providers, and runtime overrides.</p>
+            </div>
+            {#if !viewerMode}
+              <Button variant="primary" size="sm" onclick={() => (dubbingStore.runtimeSettingsOpen = true)}>
+                <SlidersHorizontal size={14} aria-hidden="true" /> Open Runtime Settings
+              </Button>
+            {/if}
+          </div>
+          {#if !viewerMode}
+            <DubbingSettingsCard onSaved={() => void loadAll(false)} />
+          {/if}
+        </section>
       {/if}
-    </div>
-  {/if}
-
-  {#if !viewerMode && !loading && (showConnectionCard || !configured)}
-    <DubbingSettingsCard onSaved={() => void loadAll(false)} />
-  {/if}
-
-  {#if !loading && configured}
-    <DubbingTelemetryStrip
-      health={dubbingStore.health}
-      onOpenSettings={viewerMode ? undefined : () => (dubbingStore.runtimeSettingsOpen = true)}
-    />
-
-    <DubbingQueueTable
-      batches={dubbingStore.batches}
-      {posterIndex}
-      loading={dubbingStore.batchesLoading}
-      filter={dubbingStore.filter}
-      search={dubbingStore.search}
-      expandedBatches={dubbingStore.expandedBatches}
-      liveByJobId={dubbingStore.liveByJobId}
-      {busyIds}
-      {busyActions}
-      {bulkBusy}
-      readOnly={viewerMode}
-      onFilterChange={(f) => (dubbingStore.filter = f)}
-      onSearchChange={(q) => (dubbingStore.search = q)}
-      onToggleBatch={(id) => dubbingStore.toggleBatchExpanded(id)}
-      onExpandAll={() => dubbingStore.expandAllBatches()}
-      onCollapseAll={() => dubbingStore.collapseAllBatches()}
-      onOpenDetail={(jobId) => void dubbingStore.openJobInspector(jobId)}
-      onApproveJob={handleApproveJob}
-      onApproveBatch={handleApproveBatch}
-      onPauseJob={handlePauseJob}
-      onResumeJob={handleResumeJob}
-      onPauseBatch={handlePauseBatch}
-      onResumeBatch={handleResumeBatch}
-      onBulkAction={(p) => void handleBulkAction(p)}
-      onReviewCues={(jobId) => dubbingStore.openCueReview(jobId)}
-      onCancelJob={handleCancelJob}
-      onRetryJob={handleRetryJob}
-      onReconcileTts={handleReconcileTts}
-      onDeleteJob={handleDeleteJob}
-      onCancelBatch={handleCancelBatch}
-      onDeleteBatch={handleDeleteBatch}
-    />
-  {/if}
+    {/if}
+  </main>
 </div>
 
 {#if !viewerMode}
@@ -485,17 +746,23 @@
 {/if}
 
 <style>
-  .dubbing-page {
+  .dubbing-shell {
     display: flex;
-    flex-direction: column;
+    align-items: flex-start;
     gap: var(--cui-space-md);
-    width: min(100%, 1440px);
-    height: auto;
+    width: min(100%, 1680px);
     min-height: 0;
     box-sizing: border-box;
     margin: 0 auto;
     padding: var(--cui-space-md) var(--cui-screen-margin) var(--cui-space-xl);
-    overflow: visible;
+  }
+
+  .dubbing-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--cui-space-md);
   }
 
   .dp-head {
@@ -582,7 +849,6 @@
     color: var(--cui-warning);
   }
 
-  .c-green,
   .cui-ok {
     color: var(--cui-success);
   }
@@ -635,6 +901,167 @@
     color: var(--cui-tone-danger-fg);
   }
 
+  .dp-drawer-wrap {
+    margin-top: 4px;
+  }
+
+  .dp-drawer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .dp-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .dp-drawer-title {
+    font-size: 0.9rem;
+    color: var(--cui-text-primary);
+  }
+
+  .dp-drawer-path {
+    margin: 0;
+    font-size: 0.7rem;
+    color: var(--cui-text-tertiary);
+    word-break: break-all;
+  }
+
+  .dp-drawer-phases {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .dp-drawer-chip {
+    padding: 3px 6px;
+    text-align: center;
+    font-family: var(--cui-font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    border: 1px solid var(--cui-line);
+    color: var(--cui-text-tertiary);
+    background: color-mix(in srgb, var(--cui-surface-0) 60%, transparent);
+  }
+
+  .dp-drawer-chip[data-state='done'] {
+    border-color: color-mix(in srgb, var(--cui-success) 50%, transparent);
+    color: var(--cui-success);
+  }
+
+  .dp-drawer-chip[data-state='active'] {
+    border-color: var(--cui-primary);
+    color: var(--cui-primary);
+  }
+
+  .dp-drawer-chip[data-state='waiting'] {
+    border-color: color-mix(in srgb, var(--cui-info) 50%, transparent);
+    color: var(--cui-info);
+  }
+
+  .dp-drawer-chip[data-state='paused'] {
+    border-color: color-mix(in srgb, var(--cui-warning) 50%, transparent);
+    color: var(--cui-warning);
+  }
+
+  .dp-drawer-chip[data-state='error'] {
+    border-color: color-mix(in srgb, var(--cui-danger) 50%, transparent);
+    color: var(--cui-danger);
+  }
+
+  .dp-drawer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dp-drawer-logs small {
+    display: block;
+    font-family: var(--cui-font-mono);
+    font-size: 0.68rem;
+    color: var(--cui-text-tertiary);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+
+  .dp-drawer-logs ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.72rem;
+    color: var(--cui-text-secondary);
+  }
+
+  .dp-drawer-logs li {
+    display: flex;
+    gap: 6px;
+  }
+
+  .dp-log-step {
+    color: var(--cui-primary);
+    flex: none;
+  }
+
+  .dp-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .dp-section-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dp-section-title h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 800;
+  }
+
+  .dp-bible-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+  }
+
+  .dp-bible-card {
+    padding: 12px;
+    border: 1px solid var(--cui-line);
+    background: color-mix(in srgb, var(--cui-surface-2) 72%, transparent);
+    clip-path: var(--cui-chamfer-xs);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .dp-bible-card strong {
+    font-size: 0.85rem;
+    color: var(--cui-text-primary);
+  }
+
+  .dp-bible-meta {
+    display: flex;
+    gap: 6px;
+    font-size: 0.7rem;
+    color: var(--cui-text-tertiary);
+  }
+
+  .dp-muted {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--cui-text-tertiary);
+  }
+
   :global(.dp-section) {
     display: flex;
     flex-direction: column;
@@ -647,8 +1074,9 @@
     font-variant-numeric: tabular-nums;
   }
 
-  @media (max-width: 767px) {
-    .dubbing-page {
+  @media (max-width: 900px) {
+    .dubbing-shell {
+      flex-direction: column;
       padding: var(--cui-space-sm);
       padding-bottom: calc(
         var(--cui-mobile-bottom-nav-height, 64px) + var(--cui-mobile-safe-area-bottom, 0px) +

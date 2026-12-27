@@ -328,6 +328,16 @@ impl SubtitleService {
         &self,
         query: &SubtitleQuery,
     ) -> Result<Vec<ScoredSubtitleCandidate>, CoreError> {
+        self.search_candidates_with_exclusions(query, &[]).await
+    }
+
+    /// Interactive UI modal search skipping any provider whose ID matches
+    /// `exclude_providers` (case-insensitive).
+    pub async fn search_candidates_with_exclusions(
+        &self,
+        query: &SubtitleQuery,
+        exclude_providers: &[String],
+    ) -> Result<Vec<ScoredSubtitleCandidate>, CoreError> {
         if self.providers.is_empty() {
             return Ok(Vec::new());
         }
@@ -337,8 +347,17 @@ impl SubtitleService {
         let mut all = Vec::new();
         let mut last_err: Option<CoreError> = None;
         let mut any_ok = false;
+        let mut queried_any = false;
 
         for provider in &self.providers {
+            let pid = provider.id().trim();
+            if exclude_providers
+                .iter()
+                .any(|ex| ex.trim().eq_ignore_ascii_case(pid))
+            {
+                continue;
+            }
+            queried_any = true;
             match provider.search(&normalized_query).await {
                 Ok(mut items) => {
                     any_ok = true;
@@ -359,7 +378,7 @@ impl SubtitleService {
                 }
             }
         }
-        if !any_ok {
+        if queried_any && !any_ok {
             if let Some(err) = last_err {
                 return Err(err);
             }

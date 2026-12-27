@@ -4,7 +4,7 @@
 use std::{
     path::Path,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{json, Value};
@@ -18,6 +18,7 @@ use super::{
         ExpandedDubbingScope, SyncRosterRequest, UpdateDubbingConfig, DUBBING_API_KEY_NAME,
         DUBBING_SECRET_SCOPE,
     },
+    outbox::DubbingWebhookOutboxStore,
 };
 use crate::{
     app::{
@@ -33,7 +34,51 @@ use crate::{
 };
 
 const HEALTH_CACHE_TTL: Duration = Duration::from_secs(15);
-const HEALTH_TIMEOUT_MS: u64 = 2_000;
+const HEALTH_TIMEOUT_MS: u64 = 5_000;
+const HEALTH_FAILURE_THRESHOLD: u32 = 3;
+const OUTBOX_MAX_ATTEMPTS: u32 = 10;
+const OUTBOX_BASE_BACKOFF_MS: i64 = 5_000;
+const OUTBOX_MAX_BACKOFF_MS: i64 = 3_600_000;
+
+fn now_epoch_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn outbox_backoff_ms(attempts: u32) -> i64 {
+    let shift = attempts.saturating_sub(1).min(8);
+    let factor = 3_i64.saturating_pow(shift.min(6));
+    OUTBOX_BASE_BACKOFF_MS
+        .saturating_mul(factor)
+        .min(OUTBOX_MAX_BACKOFF_MS)
+}
+
+#[derive(Debug, Default)]
+struct HealthCacheState {
+    cached: Option<(Instant, bool)>,
+    consecutive_failures: u32,
+}
+
+impl HealthCacheState {
+    fn record(&mut self, healthy: bool) -> bool {
+        if healthy {
+            self.consecutive_failures = 0;
+            self.cached = Some((Instant::now(), true));
+            true
+        } else {
+            self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+            if self.consecutive_failures >= HEALTH_FAILURE_THRESHOLD {
+                self.cached = Some((Instant::now(), false));
+                false
+            } else {
+                // Keep returning cached `true` until 3 consecutive failures occur.
+                matches!(self.cached, Some((_, true)))
+            }
+        }
+    }
+}
 
 /// Orchestrates all Flasharr V3 → Dubarr V2 BFF interactions.
 pub struct DubbingService {
@@ -42,7 +87,9 @@ pub struct DubbingService {
     catalog: Arc<dyn EmbeddedCatalogStore>,
     client: Arc<dyn DubbingClient>,
     discovery: Option<Arc<DiscoveryService>>,
-    health_cache: Mutex<Option<(Instant, bool)>>,
+    outbox: Option<Arc<dyn DubbingWebhookOutboxStore>>,
+    health_cache: Mutex<HealthCacheState>,
+    health_probe_lock: Mutex<()>,
 }
 
 impl DubbingService {
@@ -59,8 +106,16 @@ impl DubbingService {
             catalog,
             client,
             discovery,
-            health_cache: Mutex::new(None),
+            outbox: None,
+            health_cache: Mutex::new(HealthCacheState::default()),
+            health_probe_lock: Mutex::new(()),
         }
+    }
+
+    /// Attaches a durable webhook outbox store for retrying failed Auto-Dub triggers.
+    pub fn with_outbox(mut self, outbox: Arc<dyn DubbingWebhookOutboxStore>) -> Self {
+        self.outbox = Some(outbox);
+        self
     }
 
     /// Reads non-secret Dubarr settings plus whether `DUBBING_API_KEY` is stored.
@@ -90,7 +145,8 @@ impl DubbingService {
             auto_dub_max_unknown_bps: input.auto_dub_max_unknown_bps,
             auto_dub_budget_cap_cents: input.auto_dub_budget_cap_cents,
         };
-        let saved = self.settings.set(next).await?;
+        // Commit secret changes BEFORE saving settings / broadcasting SettingsChanged
+        // so listeners (e.g. the SSE relay) always observe the new API key.
         if let Some(raw_key) = input.api_key {
             let trimmed = raw_key.trim();
             if trimmed.is_empty() {
@@ -107,6 +163,7 @@ impl DubbingService {
                     .await?;
             }
         }
+        let saved = self.settings.set(next).await?;
         self.invalidate_health_cache().await;
         let api_key_set = self
             .secrets
@@ -115,12 +172,14 @@ impl DubbingService {
         Ok(config_view_from(saved, api_key_set))
     }
 
-    /// Clears the cached capability health result.
+    /// Clears the cached capability health result and failure counter.
     pub async fn invalidate_health_cache(&self) {
-        *self.health_cache.lock().await = None;
+        *self.health_cache.lock().await = HealthCacheState::default();
     }
 
     /// True when Dubarr is enabled, URL + API key are set, and health check succeeds (cached).
+    /// Uses singleflight locking so concurrent callers share one probe and applies
+    /// 3-consecutive-failure hysteresis before caching health as `false`.
     pub async fn is_capability_active(&self) -> bool {
         let Ok(cfg) = self.settings.get::<DubbingSettings>().await else {
             return false;
@@ -135,7 +194,13 @@ impl DubbingService {
         else {
             return false;
         };
-        if let Some((checked_at, ok)) = *self.health_cache.lock().await {
+        if let Some((checked_at, ok)) = self.health_cache.lock().await.cached {
+            if checked_at.elapsed() < HEALTH_CACHE_TTL {
+                return ok;
+            }
+        }
+        let _probe_guard = self.health_probe_lock.lock().await;
+        if let Some((checked_at, ok)) = self.health_cache.lock().await.cached {
             if checked_at.elapsed() < HEALTH_CACHE_TTL {
                 return ok;
             }
@@ -145,8 +210,7 @@ impl DubbingService {
             .health(cfg.url.trim(), Some(&key), HEALTH_TIMEOUT_MS)
             .await
             .is_ok_and(|res| (200..300).contains(&res.status));
-        *self.health_cache.lock().await = Some((Instant::now(), healthy));
-        healthy
+        self.health_cache.lock().await.record(healthy)
     }
 
     /// Calls Dubarr `GET /api/v1/health` (allowed even while `enabled == false` for Settings tests).
@@ -165,8 +229,70 @@ impl DubbingService {
             .health(url, key.as_ref(), HEALTH_TIMEOUT_MS)
             .await?;
         let healthy = (200..300).contains(&res.status);
-        *self.health_cache.lock().await = Some((Instant::now(), healthy));
+        let _ = self.health_cache.lock().await.record(healthy);
         Ok(res)
+    }
+
+    /// Strictly verifies the configured Dubarr API key via `GET /api/v1/auth/verify`
+    /// (bypassing `ALLOW_UNAUTH_LAN` on Dubarr v7+), then fetches `GET /api/v1/health`.
+    ///
+    /// Fails fast on HTTP 401/403 so mismatched API keys never appear healthy in Settings.
+    /// Older servers that return 404 on `/api/v1/auth/verify` fall back to `/api/v1/health`
+    /// with `auth_verified: false` annotated on the JSON object response.
+    pub async fn verify_connection(&self) -> Result<DubbingJsonResponse, CoreError> {
+        let cfg = self.settings.get::<DubbingSettings>().await?;
+        let url = cfg.url.trim().trim_end_matches('/');
+        if url.is_empty() {
+            return Err(CoreError::unavailable("Dubarr URL is not configured."));
+        }
+        let key = self
+            .secrets
+            .get(DUBBING_SECRET_SCOPE, DUBBING_API_KEY_NAME)
+            .await?;
+        let Some(key) = key else {
+            return Ok(DubbingJsonResponse {
+                status: 401,
+                body: json!({
+                    "detail": "Dubarr API key is not configured.",
+                    "auth_verified": false,
+                }),
+            });
+        };
+
+        let verify = self
+            .client
+            .request_json(url, &key, DubbingMethod::Get, "/api/v1/auth/verify", None)
+            .await?;
+
+        let auth_verified = match verify.status {
+            200..=299 => true,
+            401 | 403 => {
+                let _ = self.health_cache.lock().await.record(false);
+                return Ok(verify);
+            }
+            404 => false,
+            _ => {
+                let _ = self.health_cache.lock().await.record(false);
+                return Ok(verify);
+            }
+        };
+
+        let mut health_res = self
+            .client
+            .health(url, Some(&key), HEALTH_TIMEOUT_MS)
+            .await?;
+        let healthy = (200..300).contains(&health_res.status);
+        let _ = self.health_cache.lock().await.record(healthy);
+        if let Some(obj) = health_res.body.as_object_mut() {
+            obj.insert("auth_verified".to_owned(), json!(auth_verified));
+            if !auth_verified {
+                obj.insert(
+                    "auth_note".to_owned(),
+                    json!("Dubarr server does not expose /api/v1/auth/verify (HTTP 404); fell back to /api/v1/health."),
+                );
+            }
+        }
+        Ok(health_res)
     }
 
     /// Expands one of the 5 handover scopes from the embedded catalog.
@@ -198,6 +324,18 @@ impl DubbingService {
     ) -> Result<DubbingBinaryResponse, CoreError> {
         let (url, key) = self.require_active_connection().await?;
         self.client.request_bytes(&url, &key, path_and_query).await
+    }
+
+    /// Forwards an authenticated GET request expecting JSON and returns raw bytes
+    /// without parsing into a `serde_json::Value` DOM.
+    pub async fn proxy_raw_json(
+        &self,
+        path_and_query: &str,
+    ) -> Result<DubbingBinaryResponse, CoreError> {
+        let (url, key) = self.require_active_connection().await?;
+        self.client
+            .request_raw_json(&url, &key, path_and_query)
+            .await
     }
 
     /// Validates `client_request_id` and safe `output_policy` defaults, then plans a Phase A batch.
@@ -300,6 +438,19 @@ impl DubbingService {
                 payload["imdb_id"] = json!(imdb);
             }
 
+            let payload_json = serde_json::to_string(&payload).map_err(|err| {
+                CoreError::permanent(format!("Failed serializing auto-dub webhook payload: {err}"))
+            })?;
+            let now_ms = now_epoch_ms();
+            if let Some(outbox) = &self.outbox {
+                if let Err(error) = outbox
+                    .enqueue(&idempotency_key, &payload_json, now_ms)
+                    .await
+                {
+                    tracing::warn!(file_id = file.id, %error, "failed enqueueing auto-dub webhook in outbox");
+                }
+            }
+
             match self
                 .client
                 .request_json(
@@ -312,6 +463,9 @@ impl DubbingService {
                 .await
             {
                 Ok(res) if (200..300).contains(&res.status) => {
+                    if let Some(outbox) = &self.outbox {
+                        let _ = outbox.mark_sent(&idempotency_key).await;
+                    }
                     tracing::debug!(
                         file_id = file.id,
                         status = res.status,
@@ -319,25 +473,129 @@ impl DubbingService {
                     );
                 }
                 Ok(res) => {
+                    let err_msg = format!("HTTP {}", res.status);
                     tracing::warn!(
                         file_id = file.id,
                         path = %file.absolute_path,
                         status = res.status,
                         "auto-dub webhook returned non-2xx status"
                     );
+                    if let Some(outbox) = &self.outbox {
+                        if let Ok(due) = outbox.list_due(now_ms, 50).await {
+                            if let Some(row) = due.into_iter().find(|r| r.idempotency_key == idempotency_key) {
+                                let attempts = row.attempts.saturating_add(1);
+                                if (400..500).contains(&res.status) && res.status != 429 {
+                                    let _ = outbox.mark_failed(row.id, attempts, &err_msg).await;
+                                } else {
+                                    let next_at = now_ms.saturating_add(outbox_backoff_ms(attempts));
+                                    let _ = outbox.mark_retry(row.id, attempts, next_at, &err_msg).await;
+                                }
+                            }
+                        }
+                    }
                 }
                 Err(error) => {
+                    let err_msg = error.to_string();
                     tracing::warn!(
                         file_id = file.id,
                         path = %file.absolute_path,
                         %error,
                         "auto-dub webhook notification failed"
                     );
+                    if let Some(outbox) = &self.outbox {
+                        if let Ok(due) = outbox.list_due(now_ms, 50).await {
+                            if let Some(row) = due.into_iter().find(|r| r.idempotency_key == idempotency_key) {
+                                let attempts = row.attempts.saturating_add(1);
+                                let next_at = now_ms.saturating_add(outbox_backoff_ms(attempts));
+                                let _ = outbox.mark_retry(row.id, attempts, next_at, &err_msg).await;
+                            }
+                        }
+                    }
                 }
             }
         }
 
         Ok(())
+    }
+
+    /// Dispatches due pending Auto-Dub webhooks from the durable outbox, reusing
+    /// each row's original `idempotency_key` and applying exponential backoff.
+    pub async fn dispatch_due_webhooks(&self, limit: usize) -> Result<usize, CoreError> {
+        let Some(outbox) = &self.outbox else {
+            return Ok(0);
+        };
+        let cfg = self.settings.get::<DubbingSettings>().await?;
+        if !cfg.enabled || !cfg.auto_dub_enabled {
+            return Ok(0);
+        }
+        let url = cfg.url.trim().trim_end_matches('/').to_owned();
+        if url.is_empty() {
+            return Ok(0);
+        }
+        let Some(key) = self
+            .secrets
+            .get(DUBBING_SECRET_SCOPE, DUBBING_API_KEY_NAME)
+            .await?
+        else {
+            return Ok(0);
+        };
+
+        let now_ms = now_epoch_ms();
+        let due = outbox.list_due(now_ms, limit).await?;
+        let mut delivered = 0usize;
+        for row in due {
+            let payload: Value = match serde_json::from_str(&row.payload_json) {
+                Ok(v) => v,
+                Err(err) => {
+                    outbox
+                        .mark_failed(
+                            row.id,
+                            row.attempts.saturating_add(1),
+                            &format!("invalid payload_json: {err}"),
+                        )
+                        .await?;
+                    continue;
+                }
+            };
+            match self
+                .client
+                .request_json(
+                    &url,
+                    &key,
+                    DubbingMethod::Post,
+                    "/api/v1/webhooks/flasharr/imported",
+                    Some(payload),
+                )
+                .await
+            {
+                Ok(res) if (200..300).contains(&res.status) => {
+                    outbox.mark_sent(&row.idempotency_key).await?;
+                    delivered += 1;
+                }
+                Ok(res) => {
+                    let attempts = row.attempts.saturating_add(1);
+                    let err_msg = format!("HTTP {}", res.status);
+                    let permanent_4xx = (400..500).contains(&res.status) && res.status != 429;
+                    if permanent_4xx || attempts >= OUTBOX_MAX_ATTEMPTS {
+                        outbox.mark_failed(row.id, attempts, &err_msg).await?;
+                    } else {
+                        let next_at = now_ms.saturating_add(outbox_backoff_ms(attempts));
+                        outbox.mark_retry(row.id, attempts, next_at, &err_msg).await?;
+                    }
+                }
+                Err(error) => {
+                    let attempts = row.attempts.saturating_add(1);
+                    let err_msg = error.to_string();
+                    if attempts >= OUTBOX_MAX_ATTEMPTS {
+                        outbox.mark_failed(row.id, attempts, &err_msg).await?;
+                    } else {
+                        let next_at = now_ms.saturating_add(outbox_backoff_ms(attempts));
+                        outbox.mark_retry(row.id, attempts, next_at, &err_msg).await?;
+                    }
+                }
+            }
+        }
+        Ok(delivered)
     }
 
     async fn enrich_imported_file(&self, file: &CatalogFile) -> ImportedFileEnrichment {

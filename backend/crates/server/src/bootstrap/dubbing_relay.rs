@@ -15,13 +15,16 @@ use flasharr_core::{
     domain::event::{DomainEvent, Topic},
     ports::{Secret, SecretStore},
 };
-use flasharr_providers::dubbing::{connect_sse, parse_dubbing_event, SseParser};
+use flasharr_providers::dubbing::{
+    build_sse_client, connect_sse_with_client, parse_dubbing_event, SseClient, SseParser,
+};
 use futures_util::StreamExt;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+const SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// Runs the Dubarr SSE relay until `token` is cancelled.
 pub async fn run_dubbing_relay(
@@ -30,8 +33,16 @@ pub async fn run_dubbing_relay(
     bus: Arc<EventBus>,
     token: CancellationToken,
 ) {
+    let client = match build_sse_client() {
+        Ok(c) => c,
+        Err(err) => {
+            tracing::warn!(reason = %err.message(), "cannot initialize dubarr SSE HTTP client");
+            return;
+        }
+    };
     let mut settings_rx = bus.receiver();
     let mut backoff = INITIAL_BACKOFF;
+    let mut last_event_id: Option<String> = None;
     loop {
         if token.is_cancelled() {
             return;
@@ -39,25 +50,55 @@ pub async fn run_dubbing_relay(
         let target = load_active_target(&settings, secrets.as_ref()).await;
         let Some((base_url, api_key)) = target else {
             backoff = INITIAL_BACKOFF;
+            last_event_id = None;
             if wait_for_dubbing_settings_change(&mut settings_rx, &token).await {
                 return;
             }
             continue;
         };
-        let connected =
-            stream_once(&base_url, &api_key, &bus, &mut settings_rx, &token).await;
+        let connected = stream_once(
+            &client,
+            &base_url,
+            &api_key,
+            &mut last_event_id,
+            &bus,
+            &mut settings_rx,
+            &token,
+        )
+        .await;
         if token.is_cancelled() {
             return;
         }
         if connected == StreamExit::SettingsChanged {
             backoff = INITIAL_BACKOFF;
+            last_event_id = None;
             continue;
         }
         if connected == StreamExit::ReachedEnd {
             backoff = INITIAL_BACKOFF;
         }
+        publish_connection_state(
+            &bus,
+            "reconnecting",
+            "Reconnecting to Dubarr event stream",
+            None,
+        );
         tokio::select! {
             () = token.cancelled() => return,
+            ev = settings_rx.recv() => match ev {
+                Ok(env) if is_dubbing_settings_changed(&env.event) => {
+                    backoff = INITIAL_BACKOFF;
+                    last_event_id = None;
+                    continue;
+                }
+                Err(RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "dubarr SSE relay settings receiver lagged during backoff");
+                    backoff = INITIAL_BACKOFF;
+                    continue;
+                }
+                Err(RecvError::Closed) => return,
+                _ => {}
+            },
             () = tokio::time::sleep(backoff) => {
                 backoff = (backoff * 2).min(MAX_BACKOFF);
             }
@@ -70,6 +111,31 @@ enum StreamExit {
     SettingsChanged,
     ReachedEnd,
     Error,
+}
+
+fn publish_connection_state(bus: &EventBus, state: &str, message: &str, error: Option<String>) {
+    let payload = serde_json::json!({
+        "type": "dubbing.connection_state",
+        "data": {
+            "state": state,
+            "message": message,
+            "error": error,
+        }
+    });
+    bus.publish(
+        Topic::Dubbing,
+        DomainEvent::DubbingEvent {
+            event_type: "dubbing.connection_state".to_owned(),
+            batch_id: None,
+            job_id: None,
+            status: Some(state.to_owned()),
+            progress_bps: None,
+            label: None,
+            message: Some(message.to_owned()),
+            error,
+            payload_json: payload.to_string(),
+        },
+    );
 }
 
 async fn load_active_target(
@@ -104,7 +170,10 @@ async fn wait_for_dubbing_settings_change(
                         return false;
                     }
                 }
-                Err(RecvError::Lagged(_)) => return false,
+                Err(RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "dubarr SSE relay settings receiver lagged while idle");
+                    return false;
+                }
                 Err(RecvError::Closed) => return true,
             }
         }
@@ -116,22 +185,31 @@ fn is_dubbing_settings_changed(event: &DomainEvent) -> bool {
 }
 
 async fn stream_once(
+    client: &SseClient,
     base_url: &str,
     api_key: &Secret,
+    last_event_id: &mut Option<String>,
     bus: &EventBus,
     settings_rx: &mut tokio::sync::broadcast::Receiver<Arc<flasharr_core::app::events::Envelope>>,
     token: &CancellationToken,
 ) -> StreamExit {
     let resp = tokio::select! {
         () = token.cancelled() => return StreamExit::ReachedEnd,
-        res = connect_sse(base_url, api_key) => match res {
+        res = connect_sse_with_client(client, base_url, api_key, last_event_id.as_deref()) => match res {
             Ok(r) => r,
             Err(err) => {
-                tracing::debug!(reason = %err.message(), "dubarr SSE relay connect failed");
+                tracing::warn!(reason = %err.message(), "dubarr SSE relay connect failed");
+                publish_connection_state(
+                    bus,
+                    "disconnected",
+                    "Dubarr event stream connection failed",
+                    Some(err.message().to_owned()),
+                );
                 return StreamExit::Error;
             }
         }
     };
+    publish_connection_state(bus, "connected", "Dubarr event stream connected", None);
     bus.publish(
         Topic::Dubbing,
         DomainEvent::DubbingEvent {
@@ -155,20 +233,58 @@ async fn stream_once(
                 Ok(env) if is_dubbing_settings_changed(&env.event) => {
                     return StreamExit::SettingsChanged;
                 }
+                Err(RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "dubarr SSE relay settings receiver lagged during stream");
+                }
                 Err(RecvError::Closed) => return StreamExit::ReachedEnd,
                 _ => {}
             },
-            chunk = stream.next() => match chunk {
-                Some(Ok(bytes)) => {
+            chunk = tokio::time::timeout(SSE_IDLE_TIMEOUT, stream.next()) => match chunk {
+                Ok(Some(Ok(bytes))) => {
                     let text = String::from_utf8_lossy(&bytes);
                     for frame in parser.push_chunk(&text) {
+                        if let Some(id) = frame.id.as_deref() {
+                            let trimmed = id.trim();
+                            *last_event_id = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+                        }
                         if let Some(event) = parse_dubbing_event(&frame) {
                             bus.publish(Topic::Dubbing, event);
                         }
                     }
                 }
-                Some(Err(_)) => return StreamExit::Error,
-                None => return StreamExit::ReachedEnd,
+                Ok(Some(Err(err))) => {
+                    tracing::warn!(error = %err, "dubarr SSE stream read error");
+                    publish_connection_state(
+                        bus,
+                        "disconnected",
+                        "Dubarr event stream disconnected",
+                        Some(err.to_string()),
+                    );
+                    return StreamExit::Error;
+                }
+                Ok(None) => {
+                    tracing::warn!("dubarr SSE stream ended unexpectedly");
+                    publish_connection_state(
+                        bus,
+                        "disconnected",
+                        "Dubarr event stream closed",
+                        None,
+                    );
+                    return StreamExit::ReachedEnd;
+                }
+                Err(_elapsed) => {
+                    tracing::warn!(
+                        timeout_secs = SSE_IDLE_TIMEOUT.as_secs(),
+                        "dubarr SSE stream idle timeout"
+                    );
+                    publish_connection_state(
+                        bus,
+                        "disconnected",
+                        "Dubarr event stream timed out",
+                        None,
+                    );
+                    return StreamExit::Error;
+                }
             }
         }
     }
@@ -193,15 +309,22 @@ mod tests {
     async fn relay_publishes_sse_events_and_reconnects_after_stream_drop() {
         let hits = Arc::new(AtomicUsize::new(0));
         let hits_clone = Arc::clone(&hits);
+        let seen_last_event_ids = Arc::new(std::sync::Mutex::new(Vec::<Option<String>>::new()));
+        let seen_ids_clone = Arc::clone(&seen_last_event_ids);
         let app = Router::new().route(
             "/api/v1/events",
-            get(move || {
+            get(move |headers: axum::http::HeaderMap| {
                 let n = hits_clone.fetch_add(1, Ordering::SeqCst);
+                let last_id = headers
+                    .get("last-event-id")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned);
+                seen_ids_clone.lock().unwrap().push(last_id);
                 async move {
                     let payload = if n == 0 {
-                        "event: job.mixing\ndata: {\"type\":\"job.mixing\",\"data\":{\"batch_id\":\"b1\",\"job_id\":\"j1\",\"status\":\"mixing\",\"progress\":0.5}}\n\n"
+                        "id: evt-1\nevent: job.mixing\ndata: {\"type\":\"job.mixing\",\"data\":{\"batch_id\":\"b1\",\"job_id\":\"j1\",\"status\":\"mixing\",\"progress\":0.5}}\n\n"
                     } else {
-                        "event: batch.updated\ndata: {\"type\":\"batch.updated\",\"data\":{\"batch_id\":\"b1\",\"status\":\"completed\"}}\n\n"
+                        "id: evt-2\nevent: batch.updated\ndata: {\"type\":\"batch.updated\",\"data\":{\"batch_id\":\"b1\",\"status\":\"completed\"}}\n\n"
                     };
                     Response::builder()
                         .status(StatusCode::OK)
@@ -257,7 +380,9 @@ mod tests {
                 .unwrap();
             assert_eq!(env.topic_key, "dubbing");
             if let DomainEvent::DubbingEvent { event_type, .. } = &env.event {
-                events.push(event_type.clone());
+                if event_type != "dubbing.connection_state" {
+                    events.push(event_type.clone());
+                }
             }
         }
         assert_eq!(
@@ -265,6 +390,9 @@ mod tests {
             vec!["dubbing.resync", "job.mixing", "dubbing.resync", "batch.updated"]
         );
         assert!(hits.load(Ordering::SeqCst) >= 2);
+        let ids = seen_last_event_ids.lock().unwrap().clone();
+        assert_eq!(ids[0], None);
+        assert_eq!(ids[1].as_deref(), Some("evt-1"));
 
         token.cancel();
         let _ = relay.await;
@@ -328,16 +456,27 @@ mod tests {
         ));
 
         let mut seen = Vec::new();
+        let mut saw_connected = false;
         while seen.len() < 7 {
             let env = tokio::time::timeout(Duration::from_secs(3), rx.recv())
                 .await
                 .unwrap()
                 .unwrap();
             assert_eq!(env.topic_key, "dubbing");
-            if let DomainEvent::DubbingEvent { event_type, .. } = &env.event {
+            if let DomainEvent::DubbingEvent {
+                event_type, status, ..
+            } = &env.event
+            {
+                if event_type == "dubbing.connection_state" {
+                    if status.as_deref() == Some("connected") {
+                        saw_connected = true;
+                    }
+                    continue;
+                }
                 seen.push(event_type.clone());
             }
         }
+        assert!(saw_connected);
         assert_eq!(
             seen,
             vec![

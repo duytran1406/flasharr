@@ -221,6 +221,10 @@ pub struct SubtitleSearchRequest {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub include_hearing_impaired: Option<bool>,
+    /// Optional provider IDs to skip (case-insensitive, e.g. `["dubarr"]`).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub exclude_providers: Option<Vec<String>>,
 }
 
 impl Default for SubtitleSearchRequest {
@@ -233,6 +237,7 @@ impl Default for SubtitleSearchRequest {
             episode: None,
             languages: default_subtitle_languages(),
             include_hearing_impaired: None,
+            exclude_providers: None,
         }
     }
 }

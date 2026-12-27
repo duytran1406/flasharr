@@ -39,6 +39,7 @@
 		"@fontsource/inter": "^5.2.8",
 		"@media-set/core-ui": "file:../core-ui",
 		"chart.js": "^4.5.1",
-		"lucide-svelte": "^0.562.0"
+		"lucide-svelte": "^0.562.0",
+		"wavesurfer.js": "^8.1.7"
 	}
 }

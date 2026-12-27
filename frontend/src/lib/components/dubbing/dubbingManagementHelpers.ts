@@ -304,13 +304,14 @@ export interface PhaseChunkView {
 }
 
 const PHASE_CHUNK_DEFS: ReadonlyArray<{ code: string; label: string; pool: string }> = [
-  { code: 'P0', label: 'Probe', pool: 'probe_nfs' },
-  { code: 'G1', label: 'GPU', pool: 'gpu_vram' },
-  { code: 'C1', label: 'DSP', pool: 'cpu_dsp' },
-  { code: 'L1', label: 'LLM', pool: 'llm_net' },
-  { code: 'T1', label: 'TTS', pool: 'tts_synth' },
-  { code: 'M1', label: 'Mix', pool: 'cpu_dsp' },
-  { code: 'P2', label: 'Pub', pool: 'publish_io' },
+  { code: 'Probe', label: 'Probe', pool: 'probe_nfs' },
+  { code: 'Sep', label: 'Separate', pool: 'gpu_vram' },
+  { code: 'ASR', label: 'Transcribe', pool: 'cpu_dsp' },
+  { code: 'Diar', label: 'Diarize', pool: 'cpu_dsp' },
+  { code: 'LLM', label: 'Translate', pool: 'llm_net' },
+  { code: 'TTS', label: 'Synthesize', pool: 'tts_synth' },
+  { code: 'Mix', label: 'Mix & QC', pool: 'cpu_dsp' },
+  { code: 'Pub', label: 'Publish', pool: 'publish_io' },
 ];
 
 const STATUS_TO_CHUNK_INDEX: Readonly<Record<string, number>> = {
@@ -322,26 +323,26 @@ const STATUS_TO_CHUNK_INDEX: Readonly<Record<string, number>> = {
   needs_gpu: 1,
   queued_cpu_dsp: 2,
   transcribing: 2,
-  diarizing: 2,
   needs_media_recheck: 2,
-  queued_llm: 3,
-  translating: 3,
-  awaiting_approval: 3,
-  needs_auto_recheck: 3,
-  approved: 4,
-  queued_tts: 4,
-  synthesizing: 4,
-  qc_retake: 4,
-  needs_tts_reconciliation: 4,
-  queued_mix: 5,
-  mixing: 5,
-  qc: 5,
-  queued_publish: 6,
-  publishing: 6,
-  needs_publish_recheck: 6,
-  completed: 7,
-  published: 7,
-  partial: 7,
+  diarizing: 3,
+  queued_llm: 4,
+  translating: 4,
+  awaiting_approval: 4,
+  needs_auto_recheck: 4,
+  approved: 5,
+  queued_tts: 5,
+  synthesizing: 5,
+  qc_retake: 5,
+  needs_tts_reconciliation: 5,
+  queued_mix: 6,
+  mixing: 6,
+  qc: 6,
+  queued_publish: 7,
+  publishing: 7,
+  needs_publish_recheck: 7,
+  completed: 8,
+  published: 8,
+  partial: 8,
 };
 
 export function buildPhaseChunks(job: {
@@ -371,15 +372,15 @@ export function buildPhaseChunks(job: {
     if (hint && hint in STATUS_TO_CHUNK_INDEX) {
       activeIdx = STATUS_TO_CHUNK_INDEX[hint];
     } else if (checkpointSet.has('mixed_audio')) {
-      activeIdx = 6;
+      activeIdx = 7;
     } else if (checkpointSet.has('tts_partial')) {
-      activeIdx = 4;
+      activeIdx = 5;
     } else if (checkpointSet.has('translate')) {
-      activeIdx = 4;
+      activeIdx = 5;
     } else if (checkpointSet.has('diarize')) {
-      activeIdx = 3;
+      activeIdx = 4;
     } else if (checkpointSet.has('asr')) {
-      activeIdx = 2;
+      activeIdx = 3;
     } else if (checkpointSet.has('stems')) {
       activeIdx = 2;
     }
@@ -1670,6 +1671,54 @@ export interface TelemetryWipView {
   activeMixJobs: number;
   totalQueued: number;
   queuedByStatus: Record<string, number>;
+}
+
+export interface TelemetryThroughput {
+  epsPerHr: number;
+  cuesPerMin: number;
+}
+
+export function computeThroughputMetrics(
+  batches: DubbingBatchRecord[],
+  health: DubbingHealthResponse | null,
+): TelemetryThroughput {
+  const stats = asRecord((health as Record<string, unknown> | null)?.stats);
+  const explicitEps = asNum(stats?.eps_per_hr) ?? asNum((health as Record<string, unknown> | null)?.eps_per_hr);
+  const explicitCpm = asNum(stats?.cues_per_min) ?? asNum((health as Record<string, unknown> | null)?.cues_per_min);
+
+  let completedInLastHour = 0;
+  let cuesInLastHour = 0;
+  const now = Date.now();
+  const oneHourMs = 3_600_000;
+
+  for (const batch of batches) {
+    const jobs = Array.isArray(batch.jobs) ? batch.jobs : [];
+    for (const rawJob of jobs) {
+      if (!rawJob || typeof rawJob !== 'object') continue;
+      const job = rawJob as Record<string, unknown>;
+      const status = normalizeStatus(job.status);
+      const tsRaw = typeof job.updated_at === 'string' ? job.updated_at : typeof job.created_at === 'string' ? job.created_at : null;
+      const ts = tsRaw ? Date.parse(tsRaw) : NaN;
+      const isRecent = Number.isFinite(ts) && now - ts <= oneHourMs;
+      if (!isRecent) continue;
+      if (DONE_STATUSES.has(status)) {
+        completedInLastHour += 1;
+        const cueCount = asNum(job.dub_cue_count) ?? asNum(job.cue_count) ?? 0;
+        cuesInLastHour += Math.max(0, cueCount);
+      } else if (RUNNING_STATUSES.has(status)) {
+        const cueCount = asNum(job.dub_cue_count) ?? asNum(job.cue_count) ?? 0;
+        const progress = asNum(job.progress) ?? 0;
+        if (cueCount > 0 && progress > 0) {
+          cuesInLastHour += Math.round(cueCount * Math.min(1, Math.max(0, progress)));
+        }
+      }
+    }
+  }
+
+  return {
+    epsPerHr: explicitEps != null ? Math.max(0, Number(explicitEps.toFixed(1))) : completedInLastHour,
+    cuesPerMin: explicitCpm != null ? Math.max(0, Number(explicitCpm.toFixed(1))) : Number((cuesInLastHour / 60).toFixed(1)),
+  };
 }
 
 export interface TelemetryView {

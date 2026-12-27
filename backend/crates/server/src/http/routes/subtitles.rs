@@ -201,7 +201,10 @@ pub async fn search(
     let sub = state.subtitles()?;
     let service = build_subtitle_service(&state, sub);
     let query = build_search_query(sub, &service, &req).await?;
-    let scored = service.search_candidates(&query).await?;
+    let excluded = req.exclude_providers.as_deref().unwrap_or(&[]);
+    let scored = service
+        .search_candidates_with_exclusions(&query, excluded)
+        .await?;
     Ok(Json(
         scored.into_iter().map(SubtitleCandidateDto::from).collect(),
     ))

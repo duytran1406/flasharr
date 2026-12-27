@@ -631,4 +631,114 @@ describe('DubbingStore', () => {
     expect(store.liveByJobId.j64.error).toBeNull();
     store.closeHandover();
   });
+
+  it('applies job.delta, batch.delta, pool.telemetry, and dubbing.connection_state in-place without HTTP refetch', () => {
+    const fetchMock = vi.fn();
+    configureClient({ fetch: fetchMock as unknown as typeof fetch });
+
+    const store = new DubbingStore();
+    const socket = new FakeSocket();
+    store.batches = [
+      {
+        id: 'b100',
+        status: 'running',
+        progress: 0.1,
+        jobs: [{ id: 'j100', status: 'demucs', progress: 0.1 }],
+      },
+    ];
+    store.health = { status: 'ok', lanes: { mode: 'v6' } };
+    const unmount = store.mountManagement(socket);
+    const refreshSpy = vi.spyOn(store, 'scheduleManagementRefresh');
+
+    socket.emit('dubbing', [
+      {
+        seq: 1,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'dubbing.connection_state',
+          batch_id: null,
+          job_id: null,
+          status: 'connected',
+          progress_bps: null,
+          label: null,
+          message: 'Connected',
+          error: null,
+          payload_json: JSON.stringify({
+            type: 'dubbing.connection_state',
+            data: { state: 'connected', message: 'Connected' },
+          }),
+        },
+      },
+      {
+        seq: 2,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'pool.telemetry',
+          batch_id: null,
+          job_id: null,
+          status: null,
+          progress_bps: null,
+          label: null,
+          message: null,
+          error: null,
+          payload_json: JSON.stringify({
+            type: 'pool.telemetry',
+            data: { pools: { gpu_vram: { active_count: 1, base_max_units: 2 } } },
+          }),
+        },
+      },
+      {
+        seq: 3,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'job.delta',
+          batch_id: 'b100',
+          job_id: 'j100',
+          status: 'mixing',
+          progress_bps: 7500,
+          label: null,
+          message: 'Mixing audio',
+          error: null,
+          payload_json: JSON.stringify({
+            type: 'job.delta',
+            data: { batch_id: 'b100', job_id: 'j100', delta: { stage_note: 'ok' } },
+          }),
+        },
+      },
+      {
+        seq: 4,
+        event: {
+          kind: 'dubbing_event',
+          event_type: 'batch.delta',
+          batch_id: 'b100',
+          job_id: null,
+          status: 'mixing',
+          progress_bps: 8000,
+          label: null,
+          message: null,
+          error: null,
+          payload_json: JSON.stringify({
+            type: 'batch.delta',
+            data: { batch_id: 'b100', delta: { completed_count: 1 } },
+          }),
+        },
+      },
+    ]);
+
+    expect(store.connectionState).toBe('connected');
+    expect(store.health?.lanes).toMatchObject({
+      mode: 'v6',
+      pools: { gpu_vram: { active_count: 1, base_max_units: 2 } },
+    });
+    expect(store.batches[0].status).toBe('mixing');
+    expect(store.batches[0].progress).toBeCloseTo(0.8);
+    expect((store.batches[0] as Record<string, unknown>).completed_count).toBe(1);
+    expect(store.batches[0].jobs[0].status).toBe('mixing');
+    expect(store.batches[0].jobs[0].progress).toBeCloseTo(0.75);
+    expect((store.batches[0].jobs[0] as Record<string, unknown>).stage_note).toBe('ok');
+    expect(refreshSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    unmount();
+  });
 });

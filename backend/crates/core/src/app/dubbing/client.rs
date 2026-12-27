@@ -37,4 +37,23 @@ pub trait DubbingClient: Send + Sync {
         api_key: &Secret,
         path_and_query: &str,
     ) -> Result<DubbingBinaryResponse, CoreError>;
+
+    /// Fetches raw JSON response bytes without parsing into a `serde_json::Value` DOM.
+    async fn request_raw_json(
+        &self,
+        base_url: &str,
+        api_key: &Secret,
+        path_and_query: &str,
+    ) -> Result<DubbingBinaryResponse, CoreError> {
+        let res = self
+            .request_json(base_url, api_key, DubbingMethod::Get, path_and_query, None)
+            .await?;
+        let bytes = serde_json::to_vec(&res.body)
+            .map_err(|_| CoreError::permanent("cannot serialize dubarr JSON response"))?;
+        Ok(DubbingBinaryResponse {
+            status: res.status,
+            content_type: "application/json".to_owned(),
+            bytes,
+        })
+    }
 }

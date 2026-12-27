@@ -409,7 +409,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let searches = build_search_service(&catalog, &services);
     let (library, discovery) =
         build_library_and_discovery(built_in_managers.clone(), Arc::clone(&acq_repo), &services);
-    let dubbing = build_dubbing_service(&supervisor, &services, &embedded.repo, &discovery)?;
+    let dubbing = build_dubbing_service(&supervisor, &store, &services, &embedded.repo, &discovery)?;
     let scheduler = start_embedded_scheduler(
         &supervisor,
         EmbeddedSchedulerDeps {
@@ -872,22 +872,29 @@ fn plugin_descriptors(
     descriptors
 }
 
-/// Starts the Dubarr V2 BFF service and its background SSE → WS relay task.
+/// Starts the Dubarr V2 BFF service, its SSE → WS relay, and webhook outbox dispatcher.
 fn build_dubbing_service(
     supervisor: &TaskSupervisor,
+    store: &Store,
     services: &Arc<ConfigServices>,
     embedded_repo: &Arc<SqliteEmbeddedLibraryRepo>,
     discovery: &Arc<flasharr_core::app::discovery::DiscoveryService>,
 ) -> Result<Arc<flasharr_core::app::dubbing::DubbingService>, CoreError> {
     let client = Arc::new(flasharr_providers::dubbing::HttpDubbingClient::new()?)
         as Arc<dyn flasharr_core::app::dubbing::DubbingClient>;
-    let service = Arc::new(flasharr_core::app::dubbing::DubbingService::new(
-        Arc::clone(&services.settings),
-        Arc::clone(&services.secrets),
-        Arc::clone(embedded_repo) as Arc<dyn EmbeddedCatalogStore>,
-        client,
-        Some(Arc::clone(discovery)),
-    ));
+    let outbox = Arc::new(flasharr_store::SqliteDubbingWebhookOutboxRepo::new(
+        store.clone(),
+    )) as Arc<dyn flasharr_core::app::dubbing::DubbingWebhookOutboxStore>;
+    let service = Arc::new(
+        flasharr_core::app::dubbing::DubbingService::new(
+            Arc::clone(&services.settings),
+            Arc::clone(&services.secrets),
+            Arc::clone(embedded_repo) as Arc<dyn EmbeddedCatalogStore>,
+            client,
+            Some(Arc::clone(discovery)),
+        )
+        .with_outbox(outbox),
+    );
     let (relay_settings, relay_secrets, relay_bus) = (
         Arc::clone(&services.settings),
         Arc::clone(&services.secrets),
@@ -896,6 +903,22 @@ fn build_dubbing_service(
     supervisor.spawn("dubbing-sse-relay", move |token| async move {
         super::dubbing_relay::run_dubbing_relay(relay_settings, relay_secrets, relay_bus, token)
             .await;
+        Ok(())
+    });
+    let outbox_service = Arc::clone(&service);
+    supervisor.spawn("dubbing-webhook-outbox", move |token| async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                () = token.cancelled() => break,
+                _ = interval.tick() => {
+                    if let Err(error) = outbox_service.dispatch_due_webhooks(20).await {
+                        tracing::warn!(%error, "dubbing webhook outbox dispatch failed");
+                    }
+                }
+            }
+        }
         Ok(())
     });
     Ok(service)

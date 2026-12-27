@@ -829,8 +829,9 @@ describe('dubbingManagementHelpers', () => {
     expect(resolvePoolBadge('held')).toMatchObject({ label: 'PAUSED', waiting: true, tone: 'warning' });
 
     const chunks = buildPhaseChunks({ status: 'queued_tts' });
-    expect(chunks.map((c) => c.code)).toEqual(['P0', 'G1', 'C1', 'L1', 'T1', 'M1', 'P2']);
+    expect(chunks.map((c) => c.code)).toEqual(['Probe', 'Sep', 'ASR', 'Diar', 'LLM', 'TTS', 'Mix', 'Pub']);
     expect(chunks.map((c) => c.state)).toEqual([
+      'done',
       'done',
       'done',
       'done',
@@ -841,7 +842,7 @@ describe('dubbingManagementHelpers', () => {
     ]);
 
     const heldChunks = buildPhaseChunks({ status: 'held', checkpoints: ['stems', 'asr'] });
-    expect(heldChunks[2].state).toBe('paused');
+    expect(heldChunks[3].state).toBe('paused');
 
     const sortedBatch = buildDubbingQueueRows(
       [

@@ -18,14 +18,16 @@ const USER_AGENT: &str = "flasharr-v3-dubbing-relay";
 /// One parsed SSE event frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SseFrame {
+    pub id: Option<String>,
     pub event: Option<String>,
     pub data: String,
 }
 
-/// Incremental SSE parser handling chunk boundaries, comments, and multi-line `data:`.
+/// Incremental SSE parser handling chunk boundaries, comments, `id:`, and multi-line `data:`.
 #[derive(Debug, Default)]
 pub struct SseParser {
     buffer: String,
+    current_id: Option<String>,
     current_event: Option<String>,
     data_lines: Vec<String>,
 }
@@ -58,9 +60,11 @@ impl SseParser {
         if line.is_empty() {
             if self.data_lines.is_empty() {
                 self.current_event = None;
+                self.current_id = None;
                 return None;
             }
             let frame = SseFrame {
+                id: self.current_id.take(),
                 event: self.current_event.take(),
                 data: self.data_lines.join("\n"),
             };
@@ -75,6 +79,9 @@ impl SseParser {
             None => (line, ""),
         };
         match field {
+            "id" if !value.contains('\0') => {
+                self.current_id = Some(value.to_owned());
+            }
             "event" => {
                 self.current_event = (!value.is_empty()).then(|| value.to_owned());
             }
@@ -91,6 +98,7 @@ pub fn is_relayable_event(event_type: &str) -> bool {
         || event_type.starts_with("batch.")
         || event_type.starts_with("queue.")
         || event_type.starts_with("pool.")
+        || event_type.starts_with("series_policy.")
         || matches!(event_type, "governor.zone_changed" | "settings.updated")
 }
 
@@ -170,28 +178,45 @@ fn str_field(obj: &Value, key: &str) -> Option<String> {
     obj.get(key).and_then(Value::as_str).map(ToOwned::to_owned)
 }
 
-/// Opens an authenticated SSE stream to `{base_url}/api/v1/events`.
+/// Reusable HTTP client for long-lived Dubarr SSE streams.
+pub type SseClient = Client;
+
+/// Builds a reusable HTTP client for long-lived Dubarr SSE streams.
 ///
-/// Uses a dedicated client with a connect timeout and no total-request timeout
-/// so long-lived SSE streams stay open until dropped or cancelled.
-pub async fn connect_sse(base_url: &str, api_key: &Secret) -> Result<Response, CoreError> {
+/// Uses a connect timeout and no total-request timeout so streams stay open
+/// until dropped, idle-timed-out by the relay, or cancelled.
+pub fn build_sse_client() -> Result<SseClient, CoreError> {
+    Client::builder()
+        .connect_timeout(SSE_CONNECT_TIMEOUT)
+        .user_agent(USER_AGENT)
+        .redirect(redirect::Policy::none())
+        .build()
+        .map_err(|_| CoreError::permanent("cannot build the dubarr SSE client"))
+}
+
+/// Opens an authenticated SSE stream to `{base_url}/api/v1/events` reusing `client`,
+/// optionally sending `Last-Event-ID` for seamless reconnect replay.
+pub async fn connect_sse_with_client(
+    client: &Client,
+    base_url: &str,
+    api_key: &Secret,
+    last_event_id: Option<&str>,
+) -> Result<Response, CoreError> {
     let base = base_url.trim().trim_end_matches('/');
     if !(base.starts_with("http://") || base.starts_with("https://")) {
         return Err(CoreError::invalid(
             "Dubarr base URL must start with http:// or https://.",
         ));
     }
-    let client = Client::builder()
-        .connect_timeout(SSE_CONNECT_TIMEOUT)
-        .user_agent(USER_AGENT)
-        .redirect(redirect::Policy::none())
-        .build()
-        .map_err(|_| CoreError::permanent("cannot build the dubarr SSE client"))?;
     let url = format!("{base}/api/v1/events");
-    let resp = client
+    let mut req = client
         .get(url)
         .bearer_auth(api_key.expose())
-        .header(header::ACCEPT, "text/event-stream")
+        .header(header::ACCEPT, "text/event-stream");
+    if let Some(id) = last_event_id.map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.header("Last-Event-ID", id);
+    }
+    let resp = req
         .send()
         .await
         .map_err(|err| transport_error("dubarr", "SSE connect", &err))?;
@@ -202,6 +227,15 @@ pub async fn connect_sse(base_url: &str, api_key: &Secret) -> Result<Response, C
         )));
     }
     Ok(resp)
+}
+
+/// Opens an authenticated SSE stream to `{base_url}/api/v1/events`.
+///
+/// Convenience wrapper that builds a single-use client; prefer
+/// [`build_sse_client`] + [`connect_sse_with_client`] in reconnect loops.
+pub async fn connect_sse(base_url: &str, api_key: &Secret) -> Result<Response, CoreError> {
+    let client = build_sse_client()?;
+    connect_sse_with_client(&client, base_url, api_key, None).await
 }
 
 #[cfg(test)]
@@ -243,6 +277,7 @@ mod tests {
     #[test]
     fn filters_non_relayable_events_and_accepts_lifecycle_events() {
         let ignored = SseFrame {
+            id: None,
             event: Some("ping".to_owned()),
             data: r#"{"type":"ping","data":{}}"#.to_owned(),
         };
@@ -251,14 +286,20 @@ mod tests {
         for ev in [
             "job.queued",
             "job.updated",
+            "job.delta",
             "job.options_patched",
             "job.deleted",
             "batch.updated",
+            "batch.delta",
             "batch.options_patched",
             "batch.deleted",
+            "pool.telemetry",
+            "series_policy.updated",
+            "series_policy.deleted",
             "settings.updated",
         ] {
             let frame = SseFrame {
+                id: None,
                 event: None,
                 data: format!(
                     r#"{{"type":"{ev}","data":{{"batch_id":"b9","job_id":"j9"}}}}"#
@@ -271,6 +312,7 @@ mod tests {
         }
 
         let batch = SseFrame {
+            id: None,
             event: None,
             data: r#"{"type":"batch.updated","data":{"batch_id":"b9"}}"#.to_owned(),
         };
@@ -290,6 +332,7 @@ mod tests {
             ("job.held", "held"),
         ] {
             let frame = SseFrame {
+                id: None,
                 event: Some(ev.to_owned()),
                 data: format!(
                     r#"{{"type":"{ev}","data":{{"batch_id":"b63","job_id":"j63"}}}}"#
@@ -311,6 +354,7 @@ mod tests {
             "governor.zone_changed",
         ] {
             let frame = SseFrame {
+                id: None,
                 event: Some(ev.to_owned()),
                 data: format!(r#"{{"type":"{ev}","data":{{"batch_id":"b63"}}}}"#),
             };
@@ -319,5 +363,16 @@ mod tests {
                 "expected {ev} to be relayable"
             );
         }
+    }
+
+    #[test]
+    fn parser_extracts_sse_event_id() {
+        let mut parser = SseParser::new();
+        let frames = parser.push_chunk(
+            "id: 42\nevent: job.delta\ndata: {\"type\":\"job.delta\",\"data\":{\"job_id\":\"j1\"}}\n\n",
+        );
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].id.as_deref(), Some("42"));
+        assert_eq!(frames[0].event.as_deref(), Some("job.delta"));
     }
 }

@@ -41,6 +41,41 @@ fn validate_segment(seg: &str, name: &str) -> Result<String, ApiError> {
     Ok(trimmed.to_owned())
 }
 
+fn raw_json_response(res: DubbingBinaryResponse) -> Response {
+    let mut response = if matches!(res.status, 502 | 504) {
+        let detail = serde_json::from_slice::<Value>(&res.bytes)
+            .ok()
+            .and_then(|v| extract_upstream_error_detail(&v));
+        let message = match detail {
+            Some(msg) => format!("Dubarr upstream error (HTTP {}): {msg}", res.status),
+            None => format!("Dubarr upstream error (HTTP {}).", res.status),
+        };
+        (
+            StatusCode::FAILED_DEPENDENCY,
+            Json(serde_json::json!({
+                "error": {
+                    "code": "unavailable",
+                    "message": message,
+                }
+            })),
+        )
+            .into_response()
+    } else {
+        let status = StatusCode::from_u16(res.status).unwrap_or(StatusCode::FAILED_DEPENDENCY);
+        let mut resp = (status, Body::from(res.bytes)).into_response();
+        resp.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        resp
+    };
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    response
+}
+
 fn json_response(res: DubbingJsonResponse) -> Response {
     let mut response = if matches!(res.status, 502 | 504) {
         let detail = extract_upstream_error_detail(&res.body);
@@ -139,7 +174,7 @@ pub async fn put_settings(
 }
 
 pub async fn health(State(state): State<AppState>) -> Result<Response, ApiError> {
-    Ok(json_response(state.dubbing()?.health().await?))
+    Ok(json_response(state.dubbing()?.verify_connection().await?))
 }
 
 pub async fn expand_scope(
@@ -313,8 +348,8 @@ pub async fn list_batches(
         pairs.push(("limit", limit.to_string()));
     }
     let path = append_query("/api/v1/batches", pairs);
-    Ok(json_response(
-        state.dubbing()?.proxy_json(DubbingMethod::Get, &path, None).await?,
+    Ok(raw_json_response(
+        state.dubbing()?.proxy_raw_json(&path).await?,
     ))
 }
 
@@ -324,8 +359,8 @@ pub async fn get_batch(
 ) -> Result<Response, ApiError> {
     let id = validate_segment(&batch_id, "batch_id")?;
     let path = format!("/api/v1/batches/{id}");
-    Ok(json_response(
-        state.dubbing()?.proxy_json(DubbingMethod::Get, &path, None).await?,
+    Ok(raw_json_response(
+        state.dubbing()?.proxy_raw_json(&path).await?,
     ))
 }
 
@@ -407,8 +442,8 @@ pub async fn get_job_cues(
 ) -> Result<Response, ApiError> {
     let id = validate_segment(&job_id, "job_id")?;
     let path = format!("/api/v1/jobs/{id}/cues");
-    Ok(json_response(
-        state.dubbing()?.proxy_json(DubbingMethod::Get, &path, None).await?,
+    Ok(raw_json_response(
+        state.dubbing()?.proxy_raw_json(&path).await?,
     ))
 }
 
@@ -433,8 +468,8 @@ pub async fn get_review_items(
 ) -> Result<Response, ApiError> {
     let id = validate_segment(&job_id, "job_id")?;
     let path = format!("/api/v1/jobs/{id}/review-items");
-    Ok(json_response(
-        state.dubbing()?.proxy_json(DubbingMethod::Get, &path, None).await?,
+    Ok(raw_json_response(
+        state.dubbing()?.proxy_raw_json(&path).await?,
     ))
 }
 
@@ -634,11 +669,8 @@ pub async fn list_jobs(
         pairs.push(("limit", limit.to_string()));
     }
     let path = append_query("/api/v1/jobs", pairs);
-    Ok(json_response(
-        state
-            .dubbing()?
-            .proxy_json(DubbingMethod::Get, &path, None)
-            .await?,
+    Ok(raw_json_response(
+        state.dubbing()?.proxy_raw_json(&path).await?,
     ))
 }
 
@@ -660,11 +692,8 @@ pub async fn get_job(
 ) -> Result<Response, ApiError> {
     let id = validate_segment(&job_id, "job_id")?;
     let path = format!("/api/v1/jobs/{id}");
-    Ok(json_response(
-        state
-            .dubbing()?
-            .proxy_json(DubbingMethod::Get, &path, None)
-            .await?,
+    Ok(raw_json_response(
+        state.dubbing()?.proxy_raw_json(&path).await?,
     ))
 }
 
@@ -870,10 +899,10 @@ pub async fn resynth_cue(
 }
 
 pub async fn list_series_policies(State(state): State<AppState>) -> Result<Response, ApiError> {
-    Ok(json_response(
+    Ok(raw_json_response(
         state
             .dubbing()?
-            .proxy_json(DubbingMethod::Get, "/api/v1/series-policies", None)
+            .proxy_raw_json("/api/v1/series-policies")
             .await?,
     ))
 }
@@ -884,11 +913,8 @@ pub async fn get_series_policy(
 ) -> Result<Response, ApiError> {
     let key = validate_segment(&scope_key, "scope_key")?;
     let path = format!("/api/v1/series-policies/{key}");
-    Ok(json_response(
-        state
-            .dubbing()?
-            .proxy_json(DubbingMethod::Get, &path, None)
-            .await?,
+    Ok(raw_json_response(
+        state.dubbing()?.proxy_raw_json(&path).await?,
     ))
 }
 
