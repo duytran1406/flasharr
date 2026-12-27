@@ -29,14 +29,18 @@ describe('Wave 3 P2 Dubarr UI Upgrade', () => {
     }
   });
 
-  it('provides collapsible 240px / 64px left nav rail with all 5 sections', () => {
-    expect(navRailSrc).toContain('width: 240px');
-    expect(navRailSrc).toContain('width: 64px');
+  it('provides horizontal accessible tablist with all 5 sections (no nested sidebar)', () => {
+    expect(navRailSrc).toContain('role="tablist"');
+    expect(navRailSrc).toContain('role="tab"');
+    expect(navRailSrc).toContain('aria-selected={isActive}');
+    expect(navRailSrc).not.toContain('width: 240px');
+    expect(navRailSrc).not.toContain('<aside');
     expect(navRailSrc).toContain('Queue');
     expect(navRailSrc).toContain('Cue Studio');
     expect(navRailSrc).toContain('Voices & Series Bible');
     expect(navRailSrc).toContain('Telemetry');
     expect(navRailSrc).toContain('Settings');
+    expect(pageSrc).toContain('role="tabpanel"');
   });
 
   it('renders sticky 64px telemetry strip with eps/hr, cues/min, GPU/VRAM, Governor, and SSE status', () => {

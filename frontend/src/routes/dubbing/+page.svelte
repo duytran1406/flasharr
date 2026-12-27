@@ -76,7 +76,6 @@
 
   // Wave 3 P2 layout state
   let activeSection = $state<DubbingNavSection>('queue');
-  let navCollapsed = $state(false);
   let drawerOpen = $state(false);
   let drawerJobId = $state<string | null>(null);
   let cueStudioJobId = $state<string | null>(null);
@@ -468,77 +467,81 @@
 </svelte:head>
 
 <div class="dubbing-shell">
+  <DubbingStickyTelemetryBar
+    health={dubbingStore.health}
+    batches={dubbingStore.batches}
+    connectionState={liveSseState}
+    onOpenTelemetry={() => (activeSection = 'telemetry')}
+  />
+
+  <header class="dp-head">
+    <div class="dp-status-cluster">
+      <span class="dp-title-icon" aria-hidden="true">
+        <AudioLines size={16} />
+      </span>
+      <div class="dp-title-row">
+        <h1>Dubarr</h1>
+        <Badge tone={connectionState.tone} size="xs" dot>{connectionState.label}</Badge>
+        {#if lastSyncedLabel}
+          <span class="dp-synced mono">Synced {lastSyncedLabel}</span>
+        {/if}
+      </div>
+      {#if !loading && configured}
+        <div class="dp-counters mono" aria-label="Dubbing queue summary">
+          <span>Active: <b class="c-cyan">{queueCounts.active}</b></span>
+          <span aria-hidden="true">·</span>
+          <span>Waiting: <b class="c-info">{queueCounts.waiting}</b></span>
+          <span aria-hidden="true">·</span>
+          <span>Action: <b class="c-amber">{queueCounts.paused_action}</b></span>
+          <span aria-hidden="true">·</span>
+          <span>Done: <b class="cui-ok">{queueCounts.completed}</b></span>
+          {#if queueCounts.failed > 0}
+            <span aria-hidden="true">·</span>
+            <span>Failed: <b class="c-red">{queueCounts.failed}</b></span>
+          {/if}
+        </div>
+      {/if}
+    </div>
+    <div class="dp-actions">
+      {#if configured && !viewerMode}
+        <Button
+          variant="secondary"
+          size="sm"
+          onclick={() => (dubbingStore.runtimeSettingsOpen = true)}
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" /> Dubarr Settings
+        </Button>
+      {/if}
+      {#if !viewerMode}
+        <Button variant="ghost" size="sm" onclick={() => (showConnectionCard = !showConnectionCard)}>
+          <Settings2 size={15} aria-hidden="true" />
+          {showConnectionCard ? 'Hide Connection' : 'Connection'}
+        </Button>
+      {/if}
+      <Button
+        variant="ghost"
+        size="sm"
+        loading={refreshing}
+        onclick={() => void (configured ? syncNow() : loadAll(false))}
+      >
+        <RefreshCw size={15} aria-hidden="true" /> Sync
+      </Button>
+    </div>
+  </header>
+
   <DubbingNavRail
     {activeSection}
-    collapsed={navCollapsed}
     activeCount={queueCounts.active}
     actionCount={queueCounts.paused_action}
     onSelect={(sec) => (activeSection = sec)}
-    onToggleCollapse={() => (navCollapsed = !navCollapsed)}
   />
 
-  <main class="dubbing-main">
-    <DubbingStickyTelemetryBar
-      health={dubbingStore.health}
-      batches={dubbingStore.batches}
-      connectionState={liveSseState}
-      onOpenTelemetry={() => (activeSection = 'telemetry')}
-    />
-
-    <header class="dp-head">
-      <div class="dp-status-cluster">
-        <span class="dp-title-icon" aria-hidden="true">
-          <AudioLines size={16} />
-        </span>
-        <div class="dp-title-row">
-          <h1>Dubarr</h1>
-          <Badge tone={connectionState.tone} size="xs" dot>{connectionState.label}</Badge>
-          {#if lastSyncedLabel}
-            <span class="dp-synced mono">Synced {lastSyncedLabel}</span>
-          {/if}
-        </div>
-        {#if !loading && configured}
-          <div class="dp-counters mono" aria-label="Dubbing queue summary">
-            <span>Active: <b class="c-cyan">{queueCounts.active}</b></span>
-            <span aria-hidden="true">·</span>
-            <span>Waiting: <b class="c-info">{queueCounts.waiting}</b></span>
-            <span aria-hidden="true">·</span>
-            <span>Action: <b class="c-amber">{queueCounts.paused_action}</b></span>
-            <span aria-hidden="true">·</span>
-            <span>Done: <b class="cui-ok">{queueCounts.completed}</b></span>
-            {#if queueCounts.failed > 0}
-              <span aria-hidden="true">·</span>
-              <span>Failed: <b class="c-red">{queueCounts.failed}</b></span>
-            {/if}
-          </div>
-        {/if}
-      </div>
-      <div class="dp-actions">
-        {#if configured && !viewerMode}
-          <Button
-            variant="secondary"
-            size="sm"
-            onclick={() => (dubbingStore.runtimeSettingsOpen = true)}
-          >
-            <SlidersHorizontal size={15} aria-hidden="true" /> Dubarr Settings
-          </Button>
-        {/if}
-        {#if !viewerMode}
-          <Button variant="ghost" size="sm" onclick={() => (showConnectionCard = !showConnectionCard)}>
-            <Settings2 size={15} aria-hidden="true" />
-            {showConnectionCard ? 'Hide Connection' : 'Connection'}
-          </Button>
-        {/if}
-        <Button
-          variant="ghost"
-          size="sm"
-          loading={refreshing}
-          onclick={() => void (configured ? syncNow() : loadAll(false))}
-        >
-          <RefreshCw size={15} aria-hidden="true" /> Sync
-        </Button>
-      </div>
-    </header>
+  <div
+    id="dubbing-tabpanel"
+    class="dubbing-main"
+    role="tabpanel"
+    aria-labelledby={`dubbing-tab-${activeSection}`}
+  >
 
     {#if dubbingStore.healthError}
       <p class="dp-callout dp-callout--danger" role="alert">{dubbingStore.healthError}</p>
@@ -735,7 +738,7 @@
         </section>
       {/if}
     {/if}
-  </main>
+  </div>
 </div>
 
 {#if !viewerMode}
@@ -752,7 +755,7 @@
 <style>
   .dubbing-shell {
     display: flex;
-    align-items: flex-start;
+    flex-direction: column;
     gap: var(--cui-space-md);
     width: min(100%, 1680px);
     min-height: 0;
@@ -762,7 +765,7 @@
   }
 
   .dubbing-main {
-    flex: 1 1 auto;
+    width: 100%;
     min-width: 0;
     display: flex;
     flex-direction: column;
