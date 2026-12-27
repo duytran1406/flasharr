@@ -75,9 +75,9 @@ export const PAUSED_ACTION_STATUSES = new Set([
   'needs_publish_recheck',
 ]);
 
-export const DONE_STATUSES = new Set(['completed', 'published', 'partial']);
+export const DONE_STATUSES = new Set(['completed', 'published', 'partial', 'skipped']);
 
-export const STOPPED_STATUSES = new Set(['failed', 'cancelled', 'skipped']);
+export const STOPPED_STATUSES = new Set(['failed', 'cancelled']);
 
 export const INDETERMINATE_STATUSES = new Set([
   'queued',
@@ -204,9 +204,9 @@ export function getJobActionFlags(job: {
 
 export function statusBadgeTone(status: unknown): BadgeTone {
   const s = normalizeStatus(status);
+  if (s === 'cancelled' || s === 'skipped') return 'neutral';
   if (DONE_STATUSES.has(s)) return 'success';
   if (s === 'failed') return 'danger';
-  if (s === 'cancelled' || s === 'skipped') return 'neutral';
   if (s === 'held') return 'warning';
   if (AWAITING_STATUSES.has(s)) return 'warning';
   if (WAITING_STATUSES.has(s) || INDETERMINATE_STATUSES.has(s)) return 'info';

@@ -33,6 +33,7 @@ import {
   resolvePoolBadge,
   resolveRecoveryPrimaryAction,
   resolveSeparationStepBadge,
+  statusBadgeTone,
   resolveVoiceLoaderState,
   sortDubbingQueueRows,
 } from './dubbingManagementHelpers';
@@ -917,5 +918,16 @@ describe('dubbingManagementHelpers', () => {
     expect(tel.governor?.activeNonreclaimableMb).toBe(7200);
     expect(tel.wipLedger?.wipJobs).toBe(5);
     expect(tel.wipLedger?.totalQueued).toBe(3);
+  });
+
+  it('groups skipped with completed (matching Dubarr MiniUI) while keeping neutral badge tone', () => {
+    expect(classifyJobStatusGroup('skipped')).toBe('completed');
+    expect(classifyJobStatusGroup('completed')).toBe('completed');
+    expect(classifyJobStatusGroup('published')).toBe('completed');
+    expect(classifyJobStatusGroup('partial')).toBe('completed');
+    expect(classifyJobStatusGroup('failed')).toBe('failed');
+    expect(classifyJobStatusGroup('cancelled')).toBe('failed');
+    expect(statusBadgeTone('skipped')).toBe('neutral');
+    expect(statusBadgeTone('failed')).toBe('danger');
   });
 });
