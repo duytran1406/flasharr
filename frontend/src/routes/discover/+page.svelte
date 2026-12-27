@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { loadDiscoverState, saveDiscoverState } from '$lib/stores/discoverState';
   import DiscoverFilterBar, {
     STREAMING_PROVIDERS,
     type DiscoverMediaType,
@@ -194,6 +195,31 @@
     nextPoolIndex = 0;
   }
 
+  function snapshotDiscoverState(scrollTopOverride?: number) {
+    const items: DiscoverItem[] = [];
+    for (let i = 0; i < nextPoolIndex; i++) {
+      const data = pool[i]?.data;
+      if (data) items.push(data);
+    }
+    saveDiscoverState({
+      mediaType,
+      sortBy,
+      searchQuery,
+      fromYear,
+      toYear,
+      selectedGenres,
+      selectedProviders,
+      originCountry,
+      minRating,
+      maxRating,
+      items,
+      currentPage,
+      hasMore,
+      discoveredLibrary,
+      scrollTop: scrollTopOverride ?? scrollContainer?.scrollTop ?? 0,
+    });
+  }
+
   // ============= FETCH LOGIC =============
   async function fetchDiscoverData(reset = false) {
     if (!reset && (loading || !hasMore)) return;
@@ -222,6 +248,7 @@
       currentPage = 1;
       clearPool();
       hasMore = true;
+      snapshotDiscoverState(0);
     }
 
     try {
@@ -324,6 +351,7 @@
         rawCount > 0 && (totalPages > 0 ? requestPage < totalPages : rawCount === ITEMS_PER_PAGE);
       error = null;
       discoveryUnavailable = false;
+      snapshotDiscoverState();
     } catch (err) {
       if (requestId === lastRequestId && !(err instanceof Error && err.name === 'AbortError')) {
         discoveryUnavailable = err instanceof ApiError && err.code === 'unavailable';
@@ -349,6 +377,7 @@
     if (scrollTimeout) clearTimeout(scrollTimeout);
     scrollTimeout = window.setTimeout(() => {
       const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
+      snapshotDiscoverState(scrollTop);
       if (scrollHeight - scrollTop - clientHeight < 500 && !loading && hasMore) {
         fetchDiscoverData();
       }
@@ -546,10 +575,43 @@
       })
       .catch(() => {});
 
-    fetchDiscoverData(true);
+    const saved = loadDiscoverState();
+    if (saved) {
+      mediaType = saved.mediaType;
+      sortBy = saved.sortBy;
+      searchQuery = saved.searchQuery;
+      fromYear = saved.fromYear;
+      toYear = saved.toYear;
+      selectedGenres = saved.selectedGenres;
+      selectedProviders = saved.selectedProviders;
+      originCountry = saved.originCountry;
+      minRating = saved.minRating;
+      maxRating = saved.maxRating;
+      discoveredLibrary = saved.discoveredLibrary;
+      hasFilter = hasActiveFilters();
+
+      if (saved.items.length > 0) {
+        clearPool();
+        addItemsToPool(saved.items);
+        currentPage = saved.currentPage;
+        hasMore = saved.hasMore;
+        const targetScroll = saved.scrollTop;
+        requestAnimationFrame(() => {
+          if (scrollContainer && targetScroll > 0) {
+            scrollContainer.scrollTop = targetScroll;
+          }
+        });
+      } else {
+        fetchDiscoverData(true);
+      }
+    } else {
+      fetchDiscoverData(true);
+    }
 
     return () => {
+      snapshotDiscoverState();
       if (scrollTimeout) clearTimeout(scrollTimeout);
+      if (searchDebounceId) clearTimeout(searchDebounceId);
       if (activeAbortController) activeAbortController.abort();
       stopLibraryRefresh();
     };
