@@ -9,6 +9,7 @@ pub mod reconcile;
 pub mod scanner;
 pub mod scheduler;
 pub mod store_port;
+mod store_port_fake;
 
 pub use manager::{
     expected_episode_relative_path, expected_movie_relative_path, DiskSpaceProbe,

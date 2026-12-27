@@ -14,6 +14,7 @@ describe('Wave 3 P2 Dubarr UI Upgrade', () => {
   const stickyBarSrc = readSrc('src/lib/components/dubbing/DubbingStickyTelemetryBar.svelte');
   const cueStudioSrc = readSrc('src/lib/components/dubbing/DubbingCueStudio.svelte');
   const queueTableSrc = readSrc('src/lib/components/dubbing/DubbingQueueTable.svelte');
+  const queueTableCss = readSrc('src/lib/components/dubbing/DubbingQueueTable.css');
   const pageSrc = readSrc('src/routes/dubbing/+page.svelte');
 
   it('enforces zero native <select> tags across all Wave 3 dubbing files', () => {
@@ -73,7 +74,7 @@ describe('Wave 3 P2 Dubarr UI Upgrade', () => {
       'pending',
       'pending',
     ]);
-    expect(queueTableSrc).toContain('grid-template-columns: repeat(8, minmax(0, 1fr))');
+    expect(queueTableCss).toContain('grid-template-columns: repeat(8, minmax(0, 1fr))');
   });
 
   it('computes throughput metrics from explicit health stats or recent completed jobs', () => {

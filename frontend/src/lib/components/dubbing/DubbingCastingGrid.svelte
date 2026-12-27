@@ -16,6 +16,7 @@
   import { Badge, Button } from '@media-set/core-ui';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
   import {
+    fetchDubbingVoiceSample,
     voiceSampleUrl,
     type DubbingVoice,
     type DynamicSelectOption,
@@ -113,7 +114,7 @@
   // Portrait broken tracker
   const brokenImages = new SvelteSet<string>();
 
-  // Reliable voice demo playback via fetch() -> Blob URL with cache & error alert
+  // Reliable voice demo playback via API helper -> Blob URL with cache & error alert
   let playingVoiceId = $state<string | null>(null);
   let loadingVoiceId = $state<string | null>(null);
   let previewError = $state('');
@@ -239,14 +240,14 @@
             loadingVoiceId = null;
             return;
           }
-          const res = await fetch(url, { signal, credentials: 'same-origin' });
-          if (!res.ok) {
-            lastError = await extractPreviewError(res);
+          const sample = await fetchDubbingVoiceSample(url, signal);
+          if (!sample.ok) {
+            lastError = await extractPreviewError(sample.response);
             continue;
           }
-          const blob = await res.blob();
+          const blob = sample.blob;
           if (signal.aborted) return;
-          if (!blob.size) {
+          if (!blob || !blob.size) {
             lastError = 'Voice preview returned empty audio.';
             continue;
           }

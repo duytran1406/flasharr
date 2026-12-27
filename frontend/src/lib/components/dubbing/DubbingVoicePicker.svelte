@@ -22,6 +22,7 @@
   import { Badge, Button } from '@media-set/core-ui';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
   import {
+    fetchDubbingVoiceSample,
     voiceSampleUrl,
     type DubbingVoice,
     type UnknownFallbackStrategy,
@@ -244,7 +245,7 @@
     onHonorificPairsChange(next);
   }
 
-  // Reliable voice demo playback via fetch() -> Blob URL with session cache & error surfacing.
+  // Reliable voice demo playback via API helper -> Blob URL with session cache & error surfacing.
   let playingVoiceId = $state<string | null>(null);
   let loadingVoiceId = $state<string | null>(null);
   let previewError = $state('');
@@ -348,14 +349,14 @@
             loadingVoiceId = null;
             return;
           }
-          const res = await fetch(url, { signal, credentials: 'same-origin' });
-          if (!res.ok) {
-            lastError = await extractPreviewErrorMessage(res);
+          const sample = await fetchDubbingVoiceSample(url, signal);
+          if (!sample.ok) {
+            lastError = await extractPreviewErrorMessage(sample.response);
             continue;
           }
-          const blob = await res.blob();
+          const blob = sample.blob;
           if (signal.aborted) return;
-          if (!blob.size) {
+          if (!blob || !blob.size) {
             lastError = 'Voice preview returned empty audio.';
             continue;
           }
