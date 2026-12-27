@@ -164,6 +164,31 @@ fn the_capabilities_cover_movies_episodes_and_packs() {
 }
 
 #[tokio::test]
+async fn an_episode_query_does_not_match_season_only_or_other_episode_items() {
+    let index = index();
+    index
+        .upsert(&[
+            item("E2", "Show S01E02 1080p.mkv", false),
+            item("E3", "Show S01E03 1080p.mkv", false),
+            item("S1", "Show S01 1080p.mkv", false),
+        ])
+        .await
+        .unwrap();
+
+    let target = Target::Episode {
+        season: 1,
+        episode: 2,
+    };
+    let results = search_over(&index)
+        .search(&query("Show", target))
+        .await
+        .unwrap();
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].name, "Show S01E02 1080p.mkv");
+}
+
+#[tokio::test]
 async fn an_empty_result_is_empty_not_an_error() {
     let index = index();
     let results = search_over(&index)

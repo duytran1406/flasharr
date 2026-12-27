@@ -1134,6 +1134,7 @@ export function groupSearchRowsToLegacyResponse(
   sourceLabels?: Record<string, string>,
   metadata: SmartSearchSeasonLike[] = [],
   mediaType?: 'movie' | 'tv',
+  targetEpisode?: { season: number; episode: number } | null,
 ): {
   seasons: SmartSearchSeasonLike[];
   groups: Array<{ files: RawSearchResult[] }>;
@@ -1155,19 +1156,32 @@ export function groupSearchRowsToLegacyResponse(
     };
   }
   const seasons = new Map<number, SmartSearchSeasonLike>();
-  for (const known of metadata)
+  for (const known of metadata) {
+    if (targetEpisode && known.season !== targetEpisode.season) continue;
+    const filteredKnownEpisodes = (known.episodes_grouped ?? [])
+      .filter((ep) => !targetEpisode || Number(ep.episode_number) === targetEpisode.episode)
+      .map((ep) => ({ ...ep, files: [] }));
     seasons.set(known.season, {
       ...known,
-      episode_numbers:
-        known.episode_numbers ??
-        (known.episode_metadata_known
-          ? (known.episodes_grouped ?? []).flatMap((ep) =>
-              typeof ep.episode_number === 'number' ? [ep.episode_number] : [],
-            )
-          : undefined),
+      ...(targetEpisode
+        ? {
+            episode_count: undefined,
+            episode_numbers: [targetEpisode.episode],
+            episode_metadata_known: false,
+          }
+        : {
+            episode_numbers:
+              known.episode_numbers ??
+              (known.episode_metadata_known
+                ? (known.episodes_grouped ?? []).flatMap((ep) =>
+                    typeof ep.episode_number === 'number' ? [ep.episode_number] : [],
+                  )
+                : undefined),
+          }),
       packages: [],
-      episodes_grouped: (known.episodes_grouped ?? []).map((ep) => ({ ...ep, files: [] })),
+      episodes_grouped: filteredKnownEpisodes,
     });
+  }
   const ensure = (number: number) => {
     let season = seasons.get(number);
     if (!season) {
@@ -1177,10 +1191,36 @@ export function groupSearchRowsToLegacyResponse(
     return season;
   };
   const ungrouped: RawSearchResult[] = [];
+  let keptCount = 0;
   files.forEach((file) => {
+    const coverage = file.coverage!;
+    if (targetEpisode) {
+      const matchesTargetEpisode =
+        coverage.kind === 'episodes' &&
+        coverage.season === targetEpisode.season &&
+        (file.coveredEpisodes ?? []).includes(targetEpisode.episode);
+      if (!matchesTargetEpisode) return;
+      const src = resultSource(file);
+      sources[src] = (sources[src] ?? 0) + 1;
+      keptCount += 1;
+      const season = ensure(targetEpisode.season);
+      let group = season.episodes_grouped!.find(
+        (ep) => Number(ep.episode_number) === targetEpisode.episode,
+      );
+      if (!group) {
+        group = {
+          episode_number: targetEpisode.episode,
+          name: `Episode ${targetEpisode.episode}`,
+          files: [],
+        };
+        season.episodes_grouped!.push(group);
+      }
+      group.files!.push(file);
+      return;
+    }
     const src = resultSource(file);
     sources[src] = (sources[src] ?? 0) + 1;
-    const coverage = file.coverage!;
+    keptCount += 1;
     if (coverage.kind === 'episodes' && coverage.season > 0) {
       const season = ensure(coverage.season);
       for (const number of file.coveredEpisodes ?? []) {
@@ -1254,7 +1294,7 @@ export function groupSearchRowsToLegacyResponse(
   return {
     seasons: [...seasons.values()].sort((a, b) => a.season - b.season),
     groups: ungrouped.length ? [{ files: ungrouped }] : [],
-    total_found: files.length,
+    total_found: keptCount,
     sources,
   };
 }

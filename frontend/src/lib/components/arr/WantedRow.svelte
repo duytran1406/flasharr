@@ -17,6 +17,8 @@
     onSearchItem: (item: EnrichedWantedItem) => void;
     onSearchSeriesGroup: (group: WantedSeriesGroupRow) => void;
     onInspect?: (row: WantedDisplayRow) => void;
+    onDeleteItem?: (item: EnrichedWantedItem) => void;
+    onDeleteSeriesGroup?: (group: WantedSeriesGroupRow) => void;
   }
 
   let {
@@ -26,6 +28,8 @@
     onSearchItem,
     onSearchSeriesGroup,
     onInspect,
+    onDeleteItem,
+    onDeleteSeriesGroup,
   }: Props = $props();
 
   function buildGroupMenu(group: WantedSeriesGroupRow): CuiTableCellMenuItem[] {
@@ -51,6 +55,15 @@
         onSelect: () => onToggleGroup(group.groupKey),
       });
     }
+    if (onDeleteSeriesGroup && group.seriesLibraryId !== null) {
+      items.push({
+        id: 'delete',
+        label: 'Delete series',
+        tone: 'danger',
+        separatorBefore: true,
+        onSelect: () => onDeleteSeriesGroup(group),
+      });
+    }
     return items;
   }
 
@@ -69,6 +82,26 @@
       tone: 'primary',
       onSelect: () => onSearchItem(item),
     });
+    if (onDeleteItem) {
+      if (item.mediaKind === 'movie') {
+        items.push({
+          id: 'delete',
+          label: 'Delete movie',
+          tone: 'danger',
+          separatorBefore: true,
+          onSelect: () => onDeleteItem(item),
+        });
+      } else if (item.seriesLibraryId !== null) {
+        const isEpisode = item.season !== null && item.episode !== null;
+        items.push({
+          id: 'delete',
+          label: isEpisode ? 'Delete from wanted' : 'Delete series',
+          tone: 'danger',
+          separatorBefore: true,
+          onSelect: () => onDeleteItem(item),
+        });
+      }
+    }
     return items;
   }
 </script>
@@ -350,10 +383,15 @@
               <Info size={16} aria-hidden="true" />
             </button>
           {/if}
-          <Button variant="ghost" size="sm" onclick={() => onSearchItem(item)}
-            ><Search size={16} aria-hidden="true" />
-            Search
-          </Button>
+          <button
+            type="button"
+            class="cui-icon-button icon-btn"
+            title={`Search ${item.displayTitle}`}
+            aria-label={`Search ${item.displayTitle}`}
+            onclick={() => onSearchItem(item)}
+          >
+            <Search size={16} aria-hidden="true" />
+          </button>
         </div>
       </td>
     {/snippet}

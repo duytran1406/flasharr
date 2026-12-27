@@ -23,6 +23,7 @@
     expanded?: boolean;
     isDownloaded?: boolean;
     source?: SourceFilter;
+    includePackages?: boolean;
     onToggle?: () => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
@@ -36,6 +37,7 @@
     expanded = false,
     isDownloaded = false,
     source = 'all',
+    includePackages = true,
     onToggle,
     onDownload,
     onDetails,
@@ -50,7 +52,7 @@
 
   // Files inside season packs that cover this episode are offered next to the single-episode releases.
   const packageReleases = $derived(
-    seasonData ? seasonPackageReleases(seasonData, source, numericEpisode) : [],
+    includePackages && seasonData ? seasonPackageReleases(seasonData, source, numericEpisode) : [],
   );
   const releases = $derived(
     rankReleases([

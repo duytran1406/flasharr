@@ -185,7 +185,6 @@ fn build_catalog_variants(query: &SearchQuery) -> Vec<String> {
                 } else {
                     push(marker_query);
                 }
-                push(format!("{t} S{season:02}"));
             }
         }
         Target::Season { season } => {

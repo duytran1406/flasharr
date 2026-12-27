@@ -15,6 +15,7 @@
     expandedEpisodes?: Record<string, boolean>;
     source?: SourceFilter;
     targetSeason?: number | null;
+    targetEpisode?: number | null;
     onToggleEpisode?: (key: string) => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
@@ -28,6 +29,7 @@
     expandedEpisodes = {},
     source = 'all',
     targetSeason = null,
+    targetEpisode = null,
     onToggleEpisode,
     onDownload,
     onDetails,
@@ -64,6 +66,7 @@
     {existingDownloads}
     {expandedEpisodes}
     {source}
+    {targetEpisode}
     {onToggleEpisode}
     {onDownload}
     {onDetails}

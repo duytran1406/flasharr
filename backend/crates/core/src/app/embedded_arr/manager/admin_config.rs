@@ -153,6 +153,27 @@ impl EmbeddedLibraryManager {
             .or_else(|| profile.items.last().cloned())
             .unwrap_or_else(|| "WEB-DL-1080p".to_owned());
 
+        let mut rules = existing
+            .as_ref()
+            .and_then(|e| crate::app::embedded_arr::profiles::ProfileRules::from_rules_json(&e.rules_json).ok())
+            .unwrap_or_default();
+        rules.name = name.to_owned();
+        if let Some(q) = crate::app::embedded_arr::profiles::QualityRung::parse_flexible(&cutoff) {
+            rules.cutoff_quality = q;
+        }
+        let parsed_rungs: Vec<crate::app::embedded_arr::profiles::QualityRung> = profile
+            .items
+            .iter()
+            .filter_map(|item| crate::app::embedded_arr::profiles::QualityRung::parse_flexible(item))
+            .collect();
+        if !parsed_rungs.is_empty() {
+            rules.allowed_qualities = parsed_rungs;
+        }
+        rules.upgrade_allowed = existing.as_ref().is_none_or(|e| e.upgrade_allowed);
+        let rules_json = serde_json::to_string(&rules).map_err(|_| {
+            CoreError::invalid("Could not serialize quality profile rules.")
+        })?;
+
         let record = CatalogQualityProfile {
             id: profile.id,
             kind: existing.as_ref().and_then(|e| e.kind),
@@ -160,9 +181,7 @@ impl EmbeddedLibraryManager {
             cutoff_quality: cutoff,
             upgrade_allowed: existing.as_ref().is_none_or(|e| e.upgrade_allowed),
             items: profile.items.clone(),
-            rules_json: existing
-                .as_ref()
-                .map_or_else(|| "{}".to_owned(), |e| e.rules_json.clone()),
+            rules_json,
             is_default: existing.as_ref().is_some_and(|e| e.is_default),
             created_at: 0,
             updated_at: 0,

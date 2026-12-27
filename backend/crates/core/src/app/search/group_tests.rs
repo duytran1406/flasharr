@@ -405,3 +405,46 @@ fn hosted_file_with_season_only_title_and_no_episode_target_becomes_unknown() {
     .expect("candidate must still match season intent");
     assert_eq!(candidate.release.coverage, Coverage::Unknown);
 }
+
+#[test]
+fn episode_intent_accepts_only_target_episode_and_rejects_other_episodes_and_packs() {
+    use crate::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
+    let intent = SearchIntent {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(123),
+                tvdb: Some(456),
+                imdb: None,
+            },
+            title: "Show".to_owned(),
+            year: None,
+        },
+        target: Target::Episode {
+            season: 1,
+            episode: 2,
+        },
+        aliases: Vec::new(),
+        season_episodes: None,
+        collection: None,
+    };
+    let make_raw = |name: &str| RawCandidate {
+        name: name.to_owned(),
+        file_name: None,
+        size_bytes: Some(1_000_000_000),
+        locator: Locator::HostedFile {
+            url: SensitiveUrl::new(format!("https://host/file/{name}")),
+        },
+        info_hash: None,
+        seeders: None,
+        origin_label: None,
+        cache_hint: None,
+        files: Vec::new(),
+    };
+    let src = SourceId::new("indexer").unwrap();
+    let cid = CandidateId::new("c-ep").unwrap();
+
+    assert!(candidate_from_raw(&make_raw("Show.S01E02.1080p.WEB-DL.mkv"), &src, cid.clone(), &intent).is_some());
+    assert!(candidate_from_raw(&make_raw("Show.S01E03.1080p.WEB-DL.mkv"), &src, cid.clone(), &intent).is_none());
+    assert!(candidate_from_raw(&make_raw("Show.S01.Complete.1080p.WEB-DL"), &src, cid, &intent).is_none());
+}

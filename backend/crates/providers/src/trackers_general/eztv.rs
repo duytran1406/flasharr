@@ -444,7 +444,7 @@ pub fn target_matches_release_text(name: &str, target: Target) -> bool {
         Target::Episode {
             season: want_s,
             episode: want_e,
-        } => season == Some(want_s) && (episodes.is_empty() || episodes.contains(&want_e)),
+        } => season == Some(want_s) && episodes.contains(&want_e),
     }
 }
 
@@ -627,7 +627,7 @@ mod tests {
     }
 
     #[test]
-    fn json_parser_keeps_matching_episode_and_season_pack_with_hash_fallback() {
+    fn json_parser_keeps_matching_episode_only_and_season_pack_for_season_target() {
         let ep2 = parse_eztv_json(
             EZTV_JSON_FIXTURE,
             Target::Episode {
@@ -636,16 +636,18 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(ep2.len(), 2);
+        assert_eq!(ep2.len(), 1);
         assert_eq!(ep2[0].name, "Breaking Bad S01E02 1080p BluRay x264 EZTV");
         assert_eq!(ep2[0].size_bytes, Some(1_420_000_000));
         assert_eq!(ep2[0].seeders, Some(95));
-        assert_eq!(
-            ep2[1].name,
-            "Breaking Bad S01 COMPLETE 1080p BluRay x264 EZTV"
-        );
+
+        let s1 = parse_eztv_json(EZTV_JSON_FIXTURE, Target::Season { season: 1 }).unwrap();
+        let pack = s1
+            .iter()
+            .find(|item| item.name == "Breaking Bad S01 COMPLETE 1080p BluRay x264 EZTV")
+            .expect("season target must include season pack");
         // Item 103 had empty `magnet_url`, so magnet was built from `hash`.
-        match &ep2[1].locator {
+        match &pack.locator {
             Locator::Torrent {
                 source: TorrentSource::Magnet { uri },
                 ..
@@ -736,7 +738,7 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert_eq!(imdb_res.len(), 2);
+        assert_eq!(imdb_res.len(), 1);
         assert_eq!(*seen_imdb.lock().await, vec!["903747".to_owned()]);
         assert_eq!(*rss_hits.lock().await, 0);
 

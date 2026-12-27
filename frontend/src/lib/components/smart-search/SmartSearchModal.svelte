@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { get } from '$lib/api/client';
+  import { get, post } from '$lib/api/client';
   import { getSeasonDetails } from '$lib/services/tmdb';
   import type { LibraryListDto } from '$lib/api/generated/LibraryListDto';
+  import type { QualityProfileDto } from '$lib/api/generated/QualityProfileDto';
   import type { SeriesDetailDto } from '$lib/api/generated/SeriesDetailDto';
   import { Modal } from '@media-set/core-ui';
   import { ui, type SmartSearchData, type SmartSearchOptions } from '$lib/stores/ui.svelte';
@@ -23,10 +24,16 @@
   import { searchResultsReady } from './searchProgress';
   import ProviderGrabModal from '../downloads/ProviderGrabModal.svelte';
   import ReleaseDetailModal from '../downloads/ReleaseDetailModal.svelte';
+  import QualityProfileForceGrabModal from './QualityProfileForceGrabModal.svelte';
   import { withEpisodeTarget } from '../fshare/fsharePayload';
+  import {
+    addQualityRungToProfileItems,
+    extractDisallowedQualityRung,
+  } from './qualityProfilePrompt';
   import {
     groupSearchRowsToLegacyResponse,
     hasSmartSearchResults,
+    humanizeQualityRung,
     resultSource,
     type RawSearchResult,
     type SmartSearchSeasonLike,
@@ -80,6 +87,10 @@
   /** Per-row profile & blocklist verdict overrides loaded from SQLite (`/api/searches/:id/verdicts`). */
   let profileVerdicts = $state<Record<string, ReleaseVerdictDto>>({});
   let lastVerdictKey = '';
+  let activeProfileId = $state<number | null>(null);
+  let activeProfileName = $state<string | null>(null);
+  let verdictProfileId = $state<number | null>(null);
+  let verdictProfileName = $state<string | null>(null);
   /** Episode keys ("S01E02") that already have a Flasharr download. */
   let existingDownloads = $state<Set<string>>(new Set());
 
@@ -91,6 +102,25 @@
   let downloadModal = $state<ProviderModal | null>(null);
   let downloadTmdb = $state<Record<string, unknown> | null>(null);
   let manualDownload = $state(false);
+  // Force grab outside Quality Profile prompt
+  let qualityPromptFile = $state<RawSearchResult | null>(null);
+  let qualityPromptRung = $state<string | null>(null);
+  let qualityPromptProfile = $state<{
+    id: number;
+    name: string;
+    library: 'radarr' | 'sonarr';
+  } | null>(null);
+  let qualityPromptBusy = $state(false);
+  let qualityPromptError = $state<string | null>(null);
+
+  const targetEpisode = $derived(
+    ui.smartSearchData?.type === 'tv' &&
+      ui.smartSearchData.season != null &&
+      ui.smartSearchData.episode != null
+      ? ui.smartSearchData.episode
+      : null,
+  );
+  const isSingleEpisodeSearch = $derived(targetEpisode !== null);
 
   const sourceLabelMap = $derived.by((): Record<string, string> => {
     const map: Record<string, string> = { 'fshare-catalog': 'Fshare' };
@@ -129,6 +159,12 @@
     if (!ui.smartSearchModalOpen || error || !searchResultsReady(search.starting, lifecycle))
       return null;
     const mediaType = ui.smartSearchData?.type === 'tv' ? 'tv' : 'movie';
+    const targetEpisodeObj =
+      mediaType === 'tv' &&
+      ui.smartSearchData?.season != null &&
+      ui.smartSearchData?.episode != null
+        ? { season: ui.smartSearchData.season, episode: ui.smartSearchData.episode }
+        : null;
     return groupSearchRowsToLegacyResponse(
       rows.map((row) =>
         profileVerdicts[row.id] ? { ...row, verdict: profileVerdicts[row.id] } : row,
@@ -136,6 +172,7 @@
       sourceLabelMap,
       mediaType === 'tv' ? seasonMetadata : [],
       mediaType,
+      targetEpisodeObj,
     );
   });
   const showingProgress = $derived(isSearching && !results);
@@ -169,14 +206,163 @@
     detailModal = null;
   }
 
-  function openDownload(file: RawSearchResult) {
+  function closeQualityPrompt() {
+    if (qualityPromptBusy) return;
+    qualityPromptFile = null;
+    qualityPromptRung = null;
+    qualityPromptProfile = null;
+    qualityPromptError = null;
+  }
+
+  async function resolveQualityProfileForPrompt(
+    libKind: 'radarr' | 'sonarr',
+  ): Promise<{ id: number; name: string; library: 'radarr' | 'sonarr' } | null> {
+    const knownId = verdictProfileId ?? activeProfileId;
+    const knownName = verdictProfileName ?? activeProfileName;
+    if (knownId && knownName) {
+      return { id: knownId, name: knownName, library: libKind };
+    }
+    try {
+      const profiles = await get<QualityProfileDto[]>('/api/arr/config/quality-profiles', {
+        query: { library: libKind },
+      });
+      if (!profiles.length) return null;
+      const matched =
+        (knownId ? profiles.find((p) => p.id === knownId) : undefined) ??
+        (knownName
+          ? profiles.find((p) => p.name.toLowerCase() === knownName.toLowerCase())
+          : undefined) ??
+        profiles[0];
+      return { id: matched.id, name: matched.name, library: libKind };
+    } catch {
+      return null;
+    }
+  }
+
+  async function openDownload(file: RawSearchResult) {
     if (authStore.isViewer) return;
+    const disallowedRung = extractDisallowedQualityRung(file.verdict);
+    if (disallowedRung && file.download_ref) {
+      const libKind = ui.smartSearchData?.type === 'tv' ? 'sonarr' : 'radarr';
+      const profile = await resolveQualityProfileForPrompt(libKind);
+      if (profile) {
+        qualityPromptFile = file;
+        qualityPromptRung = disallowedRung;
+        qualityPromptProfile = profile;
+        qualityPromptError = null;
+        return;
+      }
+    }
     manualDownload = false;
     downloadFile = file;
     downloadModal = providerModal(file);
     downloadTmdb = file?._episodeContext
       ? withEpisodeTarget(tmdbMetadata() || {}, file._episodeContext)
       : null;
+  }
+
+  async function refreshVerdicts(sessionId: string, libKind: 'radarr' | 'sonarr', profileId?: number | null) {
+    try {
+      const entries = await fetchSearchVerdicts(sessionId, {
+        library: libKind,
+        profile_id: profileId ?? undefined,
+      });
+      if (search.session?.id !== sessionId) return;
+      const next: Record<string, ReleaseVerdictDto> = {};
+      for (const entry of entries) {
+        next[entry.row_id] = entry.verdict;
+      }
+      profileVerdicts = next;
+      const firstWithProfile = entries.find((e) => e.profile_id != null || e.profile_name);
+      if (firstWithProfile) {
+        verdictProfileId = firstWithProfile.profile_id ?? verdictProfileId;
+        verdictProfileName = firstWithProfile.profile_name ?? verdictProfileName;
+      }
+    } catch {
+      // Leave existing verdicts visible
+    }
+  }
+
+  async function handleForceGrabOnly() {
+    if (!qualityPromptFile || qualityPromptBusy) return;
+    const file = qualityPromptFile;
+    const provider = providerModal(file);
+    qualityPromptBusy = true;
+    qualityPromptError = null;
+    try {
+      const res = await grabResult(file);
+      if (res.duplicate) {
+        toasts.info('Already in download queue');
+      } else {
+        toasts.success(
+          provider === 'torbox'
+            ? 'Debrid download queued'
+            : provider === 'torrent'
+              ? 'Torrent queued'
+              : 'Download added',
+        );
+      }
+      qualityPromptFile = null;
+      qualityPromptRung = null;
+      qualityPromptProfile = null;
+    } catch (err) {
+      qualityPromptError = err instanceof Error ? err.message : 'Failed to queue download';
+    } finally {
+      qualityPromptBusy = false;
+    }
+  }
+
+  async function handleForceGrabAddAndGrab() {
+    if (!qualityPromptFile || !qualityPromptRung || !qualityPromptProfile || qualityPromptBusy) {
+      return;
+    }
+    const file = qualityPromptFile;
+    const rung = qualityPromptRung;
+    const targetProfile = qualityPromptProfile;
+    const provider = providerModal(file);
+    qualityPromptBusy = true;
+    qualityPromptError = null;
+    try {
+      const profiles = await get<QualityProfileDto[]>('/api/arr/config/quality-profiles', {
+        query: { library: targetProfile.library },
+      });
+      const current = profiles.find((p) => p.id === targetProfile.id);
+      if (!current) {
+        throw new Error(`Quality profile "${targetProfile.name}" no longer exists.`);
+      }
+      const { items, changed } = addQualityRungToProfileItems(current.items, rung);
+      if (changed) {
+        await post<QualityProfileDto>(
+          '/api/arr/config/quality-profiles',
+          { id: current.id, name: current.name, items },
+          { query: { library: targetProfile.library } },
+        );
+      }
+      toasts.success(`Added ${humanizeQualityRung(rung) || rung} to "${current.name}"`);
+      if (search.session?.id) {
+        await refreshVerdicts(search.session.id, targetProfile.library, current.id);
+      }
+      const res = await grabResult(file);
+      if (res.duplicate) {
+        toasts.info('Already in download queue');
+      } else {
+        toasts.success(
+          provider === 'torbox'
+            ? 'Debrid download queued'
+            : provider === 'torrent'
+              ? 'Torrent queued'
+              : 'Download added',
+        );
+      }
+      qualityPromptFile = null;
+      qualityPromptRung = null;
+      qualityPromptProfile = null;
+    } catch (err) {
+      qualityPromptError =
+        err instanceof Error ? err.message : 'Failed to update quality profile or queue download';
+    } finally {
+      qualityPromptBusy = false;
+    }
   }
 
   function closeDownload() {
@@ -278,6 +464,10 @@
     manualError = null;
     profileVerdicts = {};
     lastVerdictKey = '';
+    activeProfileId = null;
+    activeProfileName = null;
+    verdictProfileId = null;
+    verdictProfileName = null;
     source = 'all';
     existingDownloads = new Set();
     seasonMetadata = [];
@@ -325,25 +515,37 @@
 
     if (d.type === 'tv') {
       const number = d.season ?? 1;
+      expandedEpisodes = d.episode != null ? { [`ep-${number}-${d.episode}`]: true } : {};
       void (async () => {
-        const [detail, library] = await Promise.all([
+        const [detail, library, profiles] = await Promise.all([
           Number.isFinite(tmdb) && tmdb > 0
             ? getSeasonDetails(tmdb, number)
             : Promise.resolve(null),
           get<LibraryListDto>('/api/library/series').catch(() => null),
+          get<QualityProfileDto[]>('/api/arr/config/quality-profiles', {
+            query: { library: 'sonarr' },
+          }).catch(() => []),
         ]);
         const item = library?.items.find(
           (item) =>
             (media.tvdb !== null && item.tvdb_id === media.tvdb) ||
             (media.tmdb !== null && item.tmdb_id === media.tmdb),
         );
+        if (requestId !== metadataRequest || !ui.smartSearchModalOpen) return;
+        if (item?.quality_profile) {
+          activeProfileName = item.quality_profile;
+          const matchedProfile = profiles.find(
+            (p) => p.name.toLowerCase() === item.quality_profile!.toLowerCase(),
+          );
+          if (matchedProfile) activeProfileId = matchedProfile.id;
+        }
         const managed = item
           ? await get<SeriesDetailDto>(`/api/library/series/${item.library_id}`).catch(() => null)
           : null;
         if (requestId !== metadataRequest || !ui.smartSearchModalOpen) return;
         const managedEpisodes = managed?.episodes.filter((ep) => ep.season === number);
         // Managed searches use the library's numbering; TVDB and TMDB seasons can differ.
-        const episodes = managedEpisodes?.length
+        const rawEpisodes = managedEpisodes?.length
           ? managedEpisodes.map((ep) => ({
               episode_number: ep.episode,
               name: ep.title,
@@ -352,12 +554,23 @@
               air_date: null,
             }))
           : detail?.episodes;
+        const episodes =
+          d.episode != null
+            ? rawEpisodes?.filter((ep) => Number(ep.episode_number) === d.episode)
+            : rawEpisodes;
         if (episodes?.length)
           seasonMetadata = [
             {
               season: number,
-              episode_count: episodes.length,
-              episode_metadata_known: true,
+              ...(d.episode != null
+                ? {
+                    episode_numbers: [d.episode],
+                    episode_metadata_known: false,
+                  }
+                : {
+                    episode_count: episodes.length,
+                    episode_metadata_known: true,
+                  }),
               episodes_grouped: episodes.map((ep) => ({
                 ...ep,
                 overview: ep.overview ?? '',
@@ -373,6 +586,27 @@
                 `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`,
             ),
         );
+      })();
+    } else {
+      expandedEpisodes = {};
+      void (async () => {
+        const [library, profiles] = await Promise.all([
+          get<LibraryListDto>('/api/library/movies').catch(() => null),
+          get<QualityProfileDto[]>('/api/arr/config/quality-profiles', {
+            query: { library: 'radarr' },
+          }).catch(() => []),
+        ]);
+        if (requestId !== metadataRequest || !ui.smartSearchModalOpen) return;
+        const item = library?.items.find(
+          (item) => media.tmdb !== null && item.tmdb_id === media.tmdb,
+        );
+        if (item?.quality_profile) {
+          activeProfileName = item.quality_profile;
+          const matchedProfile = profiles.find(
+            (p) => p.name.toLowerCase() === item.quality_profile!.toLowerCase(),
+          );
+          if (matchedProfile) activeProfileId = matchedProfile.id;
+        }
       })();
     }
     const onBackgroundComplete = (info: {
@@ -437,11 +671,12 @@
     const cachedCount = search.state.rows.filter((r) => r.cache.kind === 'cached').length;
     const lifecycle = search.state.lifecycle;
     const libKind = ui.smartSearchData?.type === 'tv' ? 'sonarr' : 'radarr';
+    const profileId = activeProfileId;
     if (!sessionId || rowCount === 0) return;
-    const key = `${sessionId}:${rowCount}:${cachedCount}:${lifecycle}:${libKind}`;
+    const key = `${sessionId}:${rowCount}:${cachedCount}:${lifecycle}:${libKind}:${profileId ?? ''}`;
     if (key === lastVerdictKey) return;
     lastVerdictKey = key;
-    fetchSearchVerdicts(sessionId, { library: libKind })
+    fetchSearchVerdicts(sessionId, { library: libKind, profile_id: profileId ?? undefined })
       .then((entries) => {
         if (search.session?.id !== sessionId || lastVerdictKey !== key) return;
         const next: Record<string, ReleaseVerdictDto> = {};
@@ -449,6 +684,11 @@
           next[entry.row_id] = entry.verdict;
         }
         profileVerdicts = next;
+        const firstWithProfile = entries.find((e) => e.profile_id != null || e.profile_name);
+        if (firstWithProfile) {
+          verdictProfileId = firstWithProfile.profile_id ?? verdictProfileId;
+          verdictProfileName = firstWithProfile.profile_name ?? verdictProfileName;
+        }
       })
       .catch(() => {});
   });
@@ -503,6 +743,7 @@
       } else if (!isOpen) {
         closeDetails();
         closeDownload();
+        closeQualityPrompt();
         const previousSnapshot = activeLaunchSnapshot;
         const shouldNotifyDetach = !handedOffToSmartGrab && !manualCancelled;
         if (shouldNotifyDetach) {
@@ -574,8 +815,10 @@
         {cacheLabel}
         mediaType={ui.smartSearchData?.type === 'tv' ? 'tv' : 'movie'}
         targetSeason={ui.smartSearchData?.type === 'tv' ? (ui.smartSearchData?.season ?? 1) : null}
+        {targetEpisode}
         onSmartGrab={!authStore.isViewer &&
         ui.smartSearchData?.type === 'tv' &&
+        !isSingleEpisodeSearch &&
         (results?.seasons?.length ?? 0) > 0
           ? openSmartGrab
           : undefined}
@@ -615,6 +858,18 @@
   tmdb={downloadTmdb || tmdbMetadata()}
   onClose={closeDownload}
   onGrab={manualDownload ? undefined : grabResult}
+/>
+
+<QualityProfileForceGrabModal
+  open={qualityPromptFile !== null && qualityPromptRung !== null && qualityPromptProfile !== null}
+  file={qualityPromptFile}
+  qualityRung={qualityPromptRung ?? ''}
+  profileName={qualityPromptProfile?.name ?? 'Quality Profile'}
+  busy={qualityPromptBusy}
+  error={qualityPromptError}
+  onCancel={closeQualityPrompt}
+  onGrabOnly={() => void handleForceGrabOnly()}
+  onAddAndGrab={() => void handleForceGrabAddAndGrab()}
 />
 
 <style>

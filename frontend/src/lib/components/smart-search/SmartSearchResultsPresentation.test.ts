@@ -4,7 +4,9 @@ import { expect, test } from 'vitest';
 import SmartSearchSourceTabs from './SmartSearchSourceTabs.svelte';
 import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
 import SmartSearchEpisodeGroup from './SmartSearchEpisodeGroup.svelte';
+import SmartSearchSeasonGroup from './SmartSearchSeasonGroup.svelte';
 import SeasonPackBatchItem from './SeasonPackBatchItem.svelte';
+import QualityProfileForceGrabModal from './QualityProfileForceGrabModal.svelte';
 import type { RawSearchResult } from './resultUtils';
 
 const file: RawSearchResult = {
@@ -195,4 +197,66 @@ test('SeasonPackBatchItem shows debrid/torrent batch badges, coverage, size/ep, 
   expect(unverifiedHtml).toContain('Unverified');
   expect(unverifiedHtml).toContain('12 seeders');
   expect(unverifiedHtml).toContain('Grab full pack');
+});
+
+test('single-episode season group hides packs, coverage bar, and sibling episodes', () => {
+  const html = render(SmartSearchSeasonGroup, {
+    props: {
+      targetEpisode: 2,
+      season: {
+        season: 1,
+        episode_count: 10,
+        episode_metadata_known: true,
+        packages: [
+          {
+            result: {
+              name: 'Show.S01.COMPLETE.1080p',
+              provider: 'torrent',
+              download_ref: 'pack-1',
+            },
+            coveredEpisodes: [1, 2, 3],
+          },
+        ],
+        episodes_grouped: [
+          { episode_number: 1, name: 'Pilot', files: [file] },
+          { episode_number: 2, name: 'Target Ep', files: [file] },
+          { episode_number: 3, name: 'Other Ep', files: [file] },
+        ],
+      },
+    },
+  }).body;
+  expect(html).toContain('Season 1 · Episode 2');
+  expect(html).toContain('Target Ep');
+  expect(html).not.toContain('Pilot');
+  expect(html).not.toContain('Other Ep');
+  expect(html).not.toContain('S01 PACKS');
+  expect(html).not.toContain('episodes covered');
+});
+
+test('source tabs hide Smart Grab when onSmartGrab is undefined', () => {
+  const html = render(SmartSearchSourceTabs, {
+    props: {
+      children: createRawSnippet(() => ({ render: () => '<p>Results</p>' })),
+      results: { sources: { torrent: 1 } },
+    },
+  }).body;
+  expect(html).not.toContain('Smart Grab');
+});
+
+test('QualityProfileForceGrabModal renders quality label, profile name, and action buttons', () => {
+  const html = render(QualityProfileForceGrabModal, {
+    props: {
+      open: true,
+      file,
+      qualityRung: 'WEB-DL-720p',
+      profileName: 'Standard 1080p',
+      onCancel: () => {},
+      onGrabOnly: () => {},
+      onAddAndGrab: () => {},
+    },
+  }).body;
+  expect(html).toContain('720p WEB-DL');
+  expect(html).toContain('Standard 1080p');
+  expect(html).toContain('Yes, add &amp; grab');
+  expect(html).toContain('No, grab only');
 });

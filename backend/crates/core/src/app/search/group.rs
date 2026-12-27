@@ -36,10 +36,10 @@ use super::intent::SearchIntent;
 /// the intent.
 ///
 /// The filters are the domain's own (rules 46 and 47): a movie search keeps
-/// only movie-like names with a valid match score, an episode search keeps the
-/// requested episode and the season packs that contain it, a season search
-/// keeps that season. Archives are rejected for every intent (rule 3.8, FIX),
-/// so the intents cannot disagree about them.
+/// only movie-like names with a valid match score, an episode search keeps only
+/// the requested episode, and a season search keeps that season. Archives are
+/// rejected for every intent (rule 3.8, FIX), so the intents cannot disagree
+/// about them.
 pub fn candidate_from_raw(
     raw: &RawCandidate,
     source: &SourceId,
@@ -130,7 +130,6 @@ fn answers_intent(name: &str, intent: &SearchIntent) -> bool {
         }
         Target::Episode { season, episode } => {
             episode_candidate_valid(title, name, season, episode, aliases)
-                || season_candidate_valid(title, name, season, aliases)
         }
         Target::Season { season } => season_candidate_valid(title, name, season, aliases),
     }

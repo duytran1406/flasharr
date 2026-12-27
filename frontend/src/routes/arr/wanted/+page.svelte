@@ -32,6 +32,8 @@
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
   import type { LibraryListDto } from '$lib/api/generated/LibraryListDto';
   import WantedRow from '$lib/components/arr/WantedRow.svelte';
+  import DeleteDialog from '$lib/components/library/DeleteDialog.svelte';
+  import { libraryActions } from '$lib/services/libraryCrud';
   import {
     buildWantedDisplayRows,
     computeTableSlots,
@@ -61,6 +63,11 @@
   let groupSeries = $state(true);
   let expandedGroups = new SvelteSet<string>();
   let inspectedRow = $state<WantedDisplayRow | null>(null);
+  let deleteTarget = $state<{
+    kind: 'movies' | 'series';
+    id: number;
+    title: string;
+  } | null>(null);
   let currentPage = $state(1);
   let pageSize = $state<number>(OPS_PAGE_SIZE_DEFAULT);
   let tableShellEl = $state<HTMLDivElement | null>(null);
@@ -247,6 +254,55 @@
         context: { source: 'library-ops-wanted', tmdbId: group.tmdbId ?? undefined },
       },
     );
+  }
+
+  function handleDeleteSeriesGroup(group: WantedSeriesGroupRow): void {
+    if (group.seriesLibraryId === null) return;
+    deleteTarget = {
+      kind: 'series',
+      id: group.seriesLibraryId,
+      title: group.seriesTitle,
+    };
+  }
+
+  async function handleDeleteItem(item: EnrichedWantedItem): Promise<void> {
+    if (item.mediaKind === 'movie') {
+      deleteTarget = {
+        kind: 'movies',
+        id: item.id,
+        title: item.displayTitle,
+      };
+      return;
+    }
+    if (item.seriesLibraryId !== null && item.season !== null && item.episode !== null) {
+      const label = item.episodeCode
+        ? `${item.displayTitle} ${item.episodeCode}`
+        : item.displayTitle;
+      const ok = await libraryActions.monitor(
+        item.seriesLibraryId,
+        {
+          scope: 'episode',
+          season: item.season,
+          episode: item.episode,
+          monitored: false,
+        },
+        label,
+      );
+      if (ok) {
+        if (inspectedRow?.kind === 'single' && inspectedRow.rowKey === item.rowKey) {
+          inspectedRow = null;
+        }
+        loadAll();
+      }
+      return;
+    }
+    if (item.seriesLibraryId !== null) {
+      deleteTarget = {
+        kind: 'series',
+        id: item.seriesLibraryId,
+        title: item.displayTitle,
+      };
+    }
   }
 </script>
 
@@ -545,6 +601,8 @@
                 onSearchItem={openItemSearch}
                 onSearchSeriesGroup={openSeriesGroupSearch}
                 onInspect={(r) => (inspectedRow = r)}
+                onDeleteItem={!authStore.isViewer ? handleDeleteItem : undefined}
+                onDeleteSeriesGroup={!authStore.isViewer ? handleDeleteSeriesGroup : undefined}
               />
             {/each}
           </tbody>
@@ -730,6 +788,21 @@
     </div>
   {/snippet}
 </Modal>
+
+{#if deleteTarget}
+  <DeleteDialog
+    open={true}
+    kind={deleteTarget.kind}
+    id={deleteTarget.id}
+    title={deleteTarget.title}
+    onClose={() => (deleteTarget = null)}
+    onDeleted={() => {
+      deleteTarget = null;
+      inspectedRow = null;
+      loadAll();
+    }}
+  />
+{/if}
 
 <style>
   :global(.ops-page) .wanted-toolbar {

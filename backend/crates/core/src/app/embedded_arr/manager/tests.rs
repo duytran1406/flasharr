@@ -637,6 +637,67 @@ async fn quality_profile_crud_and_in_use_deletion_guard() {
 }
 
 #[tokio::test]
+async fn saving_quality_profile_syncs_allowed_qualities_and_preserves_custom_formats() {
+    let h = TestHarness::new().await;
+    let profiles = h.radarr.quality_profiles().await.unwrap();
+    let target = &profiles[0];
+    let mut stored = h
+        .store
+        .get_quality_profile(target.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut rules =
+        crate::app::embedded_arr::profiles::ProfileRules::from_rules_json(&stored.rules_json)
+            .unwrap_or_default();
+    rules.custom_weights.viet_sub = 90;
+    rules.custom_formats.push(
+        crate::app::embedded_arr::profiles::CustomFormatRule {
+            id: "cf-test".into(),
+            name: "Test CF".into(),
+            pattern: "TESTGRP".into(),
+            negate: false,
+            required: false,
+            score: 40,
+            clauses: Vec::new(),
+        },
+    );
+    stored.rules_json = serde_json::to_string(&rules).unwrap();
+    h.store
+        .save_quality_profile(&stored, h.radarr.now_ms())
+        .await
+        .unwrap();
+
+    let mut updated_items = target.items.clone();
+    if !updated_items.iter().any(|i| i.eq_ignore_ascii_case("WEB-DL-2160p")) {
+        updated_items.push("WEB-DL-2160p".into());
+    }
+    h.radarr
+        .save_quality_profile(&QualityProfile {
+            id: target.id,
+            name: target.name.clone(),
+            items: updated_items,
+        })
+        .await
+        .unwrap();
+
+    let after = h
+        .store
+        .get_quality_profile(target.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let after_rules =
+        crate::app::embedded_arr::profiles::ProfileRules::from_rules_json(&after.rules_json)
+            .unwrap();
+    assert!(after_rules
+        .allowed_qualities
+        .contains(&crate::app::embedded_arr::profiles::QualityRung::WebDl2160p));
+    assert_eq!(after_rules.custom_weights.viet_sub, 90);
+    assert!(after_rules.custom_formats.iter().any(|cf| cf.id == "cf-test"));
+}
+
+#[tokio::test]
 async fn admin_delay_profiles_tags_collections_and_system_ops() {
     let h = TestHarness::new().await;
     h.meta.details.push(Ok(inception_details()));

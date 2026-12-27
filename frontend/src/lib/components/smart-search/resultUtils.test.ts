@@ -634,4 +634,75 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     expect(grouped.seasons[0].packages![0].result!.download_ref).toBe('cand-tor-pack');
     expect(grouped.groups[0].files.map((f) => f.download_ref)).toEqual(['cand-fs-pack']);
   });
+
+  it('narrows single-episode searches strictly to the target episode and excludes packs and siblings', () => {
+    const grouped = groupSearchRowsToLegacyResponse(
+      [
+        makeRow({
+          id: 'ep2',
+          name: 'Show.S01E02.1080p.WEB-DL.mkv',
+          coverage: { kind: 'episodes', season: 1, episodes: [2] },
+          sources: ['fshare'],
+        }),
+        makeRow({
+          id: 'ep3',
+          name: 'Show.S01E03.1080p.WEB-DL.mkv',
+          coverage: { kind: 'episodes', season: 1, episodes: [3] },
+          sources: ['prowlarr'],
+        }),
+        makeRow({
+          id: 'ep1-2',
+          name: 'Show.S01E01E02.1080p.WEB-DL.mkv',
+          coverage: { kind: 'episodes', season: 1, episodes: [1, 2] },
+          sources: ['prowlarr'],
+        }),
+        makeRow({
+          id: 'pack',
+          name: 'Show.S01.Complete.1080p.WEB-DL',
+          coverage: { kind: 'season_pack', season: 1 },
+          sources: ['prowlarr'],
+        }),
+        makeRow({
+          id: 'multi',
+          name: 'Show.S01-S02.1080p.WEB-DL',
+          coverage: { kind: 'multi_season', seasons: [1, 2] },
+          sources: ['prowlarr'],
+        }),
+        makeRow({
+          id: 'unk',
+          name: 'Show.Extra.mkv',
+          coverage: { kind: 'unknown' },
+          sources: ['fshare'],
+        }),
+      ],
+      { fshare: 'Fshare', prowlarr: 'Prowlarr' },
+      [
+        {
+          season: 1,
+          episode_count: 10,
+          episode_metadata_known: true,
+          episodes_grouped: [1, 2, 3].map((n) => ({ episode_number: n, name: `Ep ${n}` })),
+        },
+        {
+          season: 2,
+          episode_count: 5,
+          episode_metadata_known: true,
+          episodes_grouped: [{ episode_number: 1, name: 'S2 Ep 1' }],
+        },
+      ],
+      'tv',
+      { season: 1, episode: 2 },
+    );
+
+    expect(grouped.seasons).toHaveLength(1);
+    expect(grouped.seasons[0].packages).toEqual([]);
+    expect(grouped.seasons[0].episodes_grouped?.map((ep) => ep.episode_number)).toEqual([2]);
+    expect(grouped.seasons[0].episodes_grouped?.[0].files?.map((f) => f.download_ref)).toEqual([
+      'cand-ep2',
+      'cand-ep1-2',
+    ]);
+    expect(grouped.groups).toEqual([]);
+    expect(grouped.total_found).toBe(2);
+    expect(grouped.sources).toEqual({ fshare: 1, torrent: 1 });
+  });
 });

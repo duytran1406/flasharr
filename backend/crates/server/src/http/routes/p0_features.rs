@@ -253,7 +253,7 @@ pub async fn search_verdicts(
         .session(&search_id)
         .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That search session has ended."))?;
 
-    let (profile, blocklist) =
+    let (profile, blocklist, profile_id, profile_name) =
         load_profile_and_blocklist(&state, query.profile_id, query.library.as_deref()).await;
     let mut out = Vec::new();
     for group in session.all_groups() {
@@ -269,6 +269,8 @@ pub async fn search_verdicts(
         out.push(SearchRowVerdictEntryDto {
             row_id: lead.id.to_string(),
             verdict: ReleaseVerdictDto::from(&verdict),
+            profile_id,
+            profile_name: profile_name.clone(),
         });
     }
     Ok(Json(out))
@@ -278,11 +280,13 @@ async fn load_profile_and_blocklist(
     state: &AppState,
     profile_id: Option<i64>,
     library: Option<&str>,
-) -> (ProfileRules, Blocklist) {
+) -> (ProfileRules, Blocklist, Option<i64>, Option<String>) {
     let mut profile = ProfileRules::vietnamese_vip_preferred();
+    let mut resolved_profile_id: Option<i64> = None;
+    let mut resolved_profile_name: Option<String> = None;
     let mut blocklist = Blocklist::new();
     let Some(repo) = state.embedded_library.as_ref() else {
-        return (profile, blocklist);
+        return (profile, blocklist, resolved_profile_id, resolved_profile_name);
     };
     let cat_kind = match library.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         Some("sonarr" | "series" | "tv") => CatalogMediaKind::Series,
@@ -293,14 +297,24 @@ async fn load_profile_and_blocklist(
         None => repo.default_quality_profile(cat_kind).await.ok().flatten(),
     };
     if let Some(rec) = record_opt {
-        if let Ok(mut parsed) = ProfileRules::from_rules_json(&rec.rules_json) {
-            parsed.name = rec.name;
-            if let Some(q) = QualityRung::parse_flexible(&rec.cutoff_quality) {
-                parsed.cutoff_quality = q;
-            }
-            parsed.upgrade_allowed = rec.upgrade_allowed;
-            profile = parsed;
+        resolved_profile_id = Some(rec.id);
+        resolved_profile_name = Some(rec.name.clone());
+        let mut parsed =
+            ProfileRules::from_rules_json(&rec.rules_json).unwrap_or_else(|_| ProfileRules::default());
+        parsed.name = rec.name;
+        let parsed_items: Vec<QualityRung> = rec
+            .items
+            .iter()
+            .filter_map(|item| QualityRung::parse_flexible(item))
+            .collect();
+        if !parsed_items.is_empty() {
+            parsed.allowed_qualities = parsed_items;
         }
+        if let Some(q) = QualityRung::parse_flexible(&rec.cutoff_quality) {
+            parsed.cutoff_quality = q;
+        }
+        parsed.upgrade_allowed = rec.upgrade_allowed;
+        profile = parsed;
     }
     if let Ok(blocked) = repo.list_blocklist(Some(cat_kind)).await {
         for item in blocked {
@@ -310,7 +324,7 @@ async fn load_profile_and_blocklist(
             }
         }
     }
-    (profile, blocklist)
+    (profile, blocklist, resolved_profile_id, resolved_profile_name)
 }
 
 // ---- P0.5: Outside Watchlists CRUD & Manual Sync --------------------------

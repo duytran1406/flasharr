@@ -4,4 +4,4 @@ import type { ReleaseVerdictDto } from "./ReleaseVerdictDto";
 /**
  * Per-candidate verdict entry returned by `GET /api/searches/:id/verdicts` (P0.3).
  */
-export type SearchRowVerdictEntryDto = { row_id: string, verdict: ReleaseVerdictDto, };
+export type SearchRowVerdictEntryDto = { row_id: string, verdict: ReleaseVerdictDto, profile_id?: number | null, profile_name?: string, };

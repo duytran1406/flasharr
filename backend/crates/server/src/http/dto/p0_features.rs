@@ -187,6 +187,12 @@ pub struct TrashSyncResponseDto {
 pub struct SearchRowVerdictEntryDto {
     pub row_id: String,
     pub verdict: ReleaseVerdictDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number | null")]
+    pub profile_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub profile_name: Option<String>,
 }
 
 /// Query parameter for `GET /api/searches/:id/verdicts`.

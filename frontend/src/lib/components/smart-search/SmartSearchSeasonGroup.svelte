@@ -20,6 +20,7 @@
     existingDownloads?: Set<string>;
     expandedEpisodes?: Record<string, boolean>;
     source?: SourceFilter;
+    targetEpisode?: number | null;
     onToggleEpisode?: (key: string) => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
@@ -31,13 +32,17 @@
     existingDownloads = new Set(),
     expandedEpisodes = {},
     source = 'best',
+    targetEpisode = null,
     onToggleEpisode,
     onDownload,
     onDetails,
     onManualAdd,
   }: Props = $props();
 
-  const packages = $derived(rankReleases(seasonPackageReleases(season, source)));
+  const isSingleEpisode = $derived(targetEpisode !== null && targetEpisode !== undefined);
+  const packages = $derived(
+    isSingleEpisode ? [] : rankReleases(seasonPackageReleases(season, source)),
+  );
   const packsPanelId = $props.id();
   const packsExpanded = $derived(Boolean(expandedEpisodes[`packs-${season.season}`]));
   const debridPackCount = $derived(
@@ -72,7 +77,11 @@
         : [],
   );
   const episodes = $derived(
-    (season.episodes_grouped ?? []).filter((ep) => ep.episode_number !== 0),
+    (season.episodes_grouped ?? []).filter(
+      (ep) =>
+        ep.episode_number !== 0 &&
+        (!isSingleEpisode || Number(ep.episode_number) === targetEpisode),
+    ),
   );
   const coverage = $derived(seasonCoverage(season, source, existingDownloads));
   const coveragePct = $derived(
@@ -91,19 +100,27 @@
   <div class="season-section">
     <header class="season-header">
       <div class="season-head-top">
-        <h3 class="season-title">Season {season.season}</h3>
-        <p class="coverage-note">
-          {#if coverage.total !== null && coverage.total > 0}
-            {coverage.ready}/{coverage.total} episodes covered · {coverage.existing} owned ·
-            <strong class:gap={coverage.missing}
-              >{coverage.missing} gap{coverage.missing === 1 ? '' : 's'}</strong
-            >
+        <h3 class="season-title">
+          {#if isSingleEpisode}
+            Season {season.season} · Episode {targetEpisode}
           {:else}
-            {coverage.existing} owned · Episode total unavailable; full-season coverage unknown.
+            Season {season.season}
           {/if}
-        </p>
+        </h3>
+        {#if !isSingleEpisode}
+          <p class="coverage-note">
+            {#if coverage.total !== null && coverage.total > 0}
+              {coverage.ready}/{coverage.total} episodes covered · {coverage.existing} owned ·
+              <strong class:gap={coverage.missing}
+                >{coverage.missing} gap{coverage.missing === 1 ? '' : 's'}</strong
+              >
+            {:else}
+              {coverage.existing} owned · Episode total unavailable; full-season coverage unknown.
+            {/if}
+          </p>
+        {/if}
       </div>
-      {#if coveragePct !== null}
+      {#if !isSingleEpisode && coveragePct !== null}
         <div
           class="coverage-track-row"
           role="progressbar"
@@ -124,7 +141,7 @@
         </div>
       {/if}
     </header>
-    {#if coverage.unverifiedPacks}<p class="coverage-note gap">
+    {#if !isSingleEpisode && coverage.unverifiedPacks}<p class="coverage-note gap">
         {coverage.unverifiedPacks} pack{coverage.unverifiedPacks === 1 ? '' : 's'} with unverified contents;
         excluded from coverage.
       </p>{/if}
@@ -197,6 +214,7 @@
           expanded={expandedEpisodes[key]}
           isDownloaded={existingDownloads.has(code)}
           {source}
+          includePackages={!isSingleEpisode}
           onToggle={() => onToggleEpisode?.(key)}
           {onDownload}
           {onDetails}

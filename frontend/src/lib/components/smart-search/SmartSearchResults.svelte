@@ -19,6 +19,7 @@
     source?: SourceFilter;
     mediaType?: 'movie' | 'tv';
     targetSeason?: number | null;
+    targetEpisode?: number | null;
     onSmartGrab?: () => void;
     onClearCache?: () => void;
     cacheLabel?: string | null;
@@ -37,6 +38,7 @@
     source,
     mediaType,
     targetSeason,
+    targetEpisode = null,
     onSmartGrab,
     onClearCache,
     cacheLabel = null,
@@ -72,6 +74,7 @@
       {expandedEpisodes}
       {source}
       {targetSeason}
+      {targetEpisode}
       {onToggleEpisode}
       {onDownload}
       {onDetails}

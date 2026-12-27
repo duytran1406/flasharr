@@ -371,10 +371,7 @@ fn lanes(query: &SearchQuery) -> Vec<Lane> {
             vec![tv_lane(imdb, ids.tvdb, season, None)]
         }
         flasharr_core::domain::media::Target::Episode { season, episode } => {
-            vec![
-                tv_lane(imdb.clone(), ids.tvdb, season, Some(episode)),
-                tv_lane(imdb, ids.tvdb, season, None),
-            ]
+            vec![tv_lane(imdb, ids.tvdb, season, Some(episode))]
         }
     }
 }
@@ -665,16 +662,15 @@ mod tests {
     }
 
     #[test]
-    fn an_episode_has_two_lanes_and_a_season_one() {
+    fn episode_and_season_each_have_one_lane() {
         let found = lanes(&query(Target::Episode {
             season: 2,
             episode: 3,
         }));
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 1);
         assert_eq!(found[0].search_type, "tvsearch");
         assert_eq!(found[0].season, Some(2));
         assert_eq!(found[0].episode, Some(3));
-        assert_eq!(found[1].episode, None);
         let found = lanes(&query(Target::Season { season: 2 }));
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].episode, None);

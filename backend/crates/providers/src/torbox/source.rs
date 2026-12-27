@@ -118,11 +118,7 @@ impl SearchSource for TorBoxSearchSource {
                         season,
                         episode,
                         &query.aliases,
-                    ) || season_candidate_valid(&query.media.title, name, season, &query.aliases)
-                        || (title_matches_query(query, name)
-                            && files
-                                .iter()
-                                .any(|f| f.season == Some(season) && f.episodes.contains(&episode)))
+                    )
                 }
             };
             if !matches {
