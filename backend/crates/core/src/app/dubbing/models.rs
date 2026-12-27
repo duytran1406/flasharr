@@ -10,6 +10,20 @@ pub const DUBBING_SECRET_SCOPE: &str = "dubbing";
 /// SecretStore key name holding `DUBBING_API_KEY`.
 pub const DUBBING_API_KEY_NAME: &str = "api_key";
 
+/// Canonical cross-system TMDB `scope_key` shared with Dubarr v7.1.0.
+///
+/// - TV scopes (`tv`, `series`, `season`, `episode`) -> `tmdb:tv:{tmdb_id}`
+/// - Movie scopes (`movie`) -> `tmdb:movie:{tmdb_id}`
+/// - Returns `None` when `tmdb_id` is missing/non-positive or `media_type` is unsupported.
+pub fn canonical_scope_key(media_type: &str, tmdb_id: Option<i64>) -> Option<String> {
+    let id = tmdb_id.filter(|v| *v > 0)?;
+    match media_type.trim().to_ascii_lowercase().as_str() {
+        "tv" | "series" | "season" | "episode" => Some(format!("tmdb:tv:{id}")),
+        "movie" => Some(format!("tmdb:movie:{id}")),
+        _ => None,
+    }
+}
+
 /// Lifecycle status of a Dubarr job (V6.3.0 5-pool phase scheduler + cooperative pause).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

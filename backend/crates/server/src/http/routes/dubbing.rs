@@ -11,16 +11,18 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use flasharr_core::app::dubbing::{DubbingBinaryResponse, DubbingJsonResponse, DubbingMethod};
+use flasharr_core::app::dubbing::{
+    canonical_scope_key, DubbingBinaryResponse, DubbingJsonResponse, DubbingMethod,
+};
 use serde_json::Value;
 
 use crate::http::{
     dto::dubbing::{
         DubbingBatchesQuery, DubbingBulkQueueRequestDto, DubbingConfigDto, DubbingExportQuery,
         DubbingHandoverContextDto, DubbingJobsQuery, DubbingRefreshQuery,
-        DubbingResolveMappingQuery, DubbingRetryJobQuery, DubbingVoiceRecommendationsQuery,
-        DubbingVoiceSampleQuery, DubbingVoicesQuery, ExpandDubbingScopeRequest,
-        SyncRosterRequestDto, UpdateDubbingConfigRequest,
+        DubbingResolveMappingQuery, DubbingRetryJobQuery, DubbingTitlesQuery,
+        DubbingVoiceRecommendationsQuery, DubbingVoiceSampleQuery, DubbingVoicesQuery,
+        ExpandDubbingScopeRequest, SyncRosterRequestDto, UpdateDubbingConfigRequest,
     },
     error::ApiError,
     extract::{ApiJson, ApiPath, ApiQuery},
@@ -201,6 +203,30 @@ pub async fn voices(
     }
     if let Some(v) = q.language {
         pairs.push(("language", v));
+    }
+    if let Some(v) = q.gender {
+        let trimmed = v.trim().to_owned();
+        if !trimmed.is_empty() {
+            pairs.push(("gender", trimmed));
+        }
+    }
+    if let Some(v) = q.age {
+        let trimmed = v.trim().to_owned();
+        if !trimmed.is_empty() {
+            pairs.push(("age", trimmed));
+        }
+    }
+    if let Some(v) = q.accent {
+        let trimmed = v.trim().to_owned();
+        if !trimmed.is_empty() {
+            pairs.push(("accent", trimmed));
+        }
+    }
+    if let Some(v) = q.style {
+        let trimmed = v.trim().to_owned();
+        if !trimmed.is_empty() {
+            pairs.push(("style", trimmed));
+        }
     }
     if let Some(v) = q.page {
         pairs.push(("page", v.to_string()));
@@ -1125,6 +1151,91 @@ pub async fn regenerate_series_bible(
         state
             .dubbing()?
             .proxy_json(DubbingMethod::Post, &path, body.map(|Json(v)| v))
+            .await?,
+    ))
+}
+
+pub async fn list_titles(
+    State(state): State<AppState>,
+    ApiQuery(q): ApiQuery<DubbingTitlesQuery>,
+) -> Result<Response, ApiError> {
+    let mut pairs = Vec::new();
+    if let Some(v) = q.q {
+        let trimmed = v.trim().to_owned();
+        if !trimmed.is_empty() {
+            pairs.push(("q", trimmed));
+        }
+    }
+    if let Some(v) = q.media_type {
+        let trimmed = v.trim().to_ascii_lowercase();
+        if !trimmed.is_empty() && trimmed != "all" {
+            pairs.push(("media_type", trimmed));
+        }
+    }
+    let path = append_query("/api/v1/titles", pairs);
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Get, &path, None)
+            .await?,
+    ))
+}
+
+pub async fn get_title(
+    State(state): State<AppState>,
+    ApiPath(scope_key): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    let key = validate_segment(&scope_key, "scope_key")?;
+    let path = format!("/api/v1/titles/{key}");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Get, &path, None)
+            .await?,
+    ))
+}
+
+pub async fn put_title(
+    State(state): State<AppState>,
+    ApiPath(scope_key): ApiPath<String>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Response, ApiError> {
+    let key = validate_segment(&scope_key, "scope_key")?;
+    let path = format!("/api/v1/titles/{key}");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Put, &path, Some(body))
+            .await?,
+    ))
+}
+
+pub async fn initialize_title(
+    State(state): State<AppState>,
+    ApiJson(mut body): ApiJson<Value>,
+) -> Result<Response, ApiError> {
+    if let Some(obj) = body.as_object_mut() {
+        let needs_scope = obj
+            .get("scope_key")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty();
+        if needs_scope {
+            let media_type = obj
+                .get("media_type")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let tmdb_id = obj.get("tmdb_id").and_then(Value::as_i64);
+            if let Some(key) = canonical_scope_key(media_type, tmdb_id) {
+                obj.insert("scope_key".to_owned(), Value::String(key));
+            }
+        }
+    }
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Post, "/api/v1/titles/initialize", Some(body))
             .await?,
     ))
 }

@@ -1731,3 +1731,162 @@ fn dubbing_job_status_v63_classification_and_telemetry_parse() {
     assert_eq!(parsed.resource_governor.as_ref().unwrap().zone, "YELLOW");
     assert_eq!(parsed.wip_ledger.as_ref().unwrap().wip_jobs, 6);
 }
+
+#[tokio::test]
+async fn v71_unified_titles_and_multitag_voices_proxy() {
+    use flasharr_core::app::dubbing::canonical_scope_key;
+
+    assert_eq!(
+        canonical_scope_key("series", Some(9001)).as_deref(),
+        Some("tmdb:tv:9001")
+    );
+    assert_eq!(
+        canonical_scope_key("season", Some(9001)).as_deref(),
+        Some("tmdb:tv:9001")
+    );
+    assert_eq!(
+        canonical_scope_key("episode", Some(9001)).as_deref(),
+        Some("tmdb:tv:9001")
+    );
+    assert_eq!(
+        canonical_scope_key("movie", Some(603)).as_deref(),
+        Some("tmdb:movie:603")
+    );
+    assert_eq!(canonical_scope_key("movie", Some(0)), None);
+    assert_eq!(canonical_scope_key("collection", Some(10)), None);
+
+    let (state, client) = build_state();
+    let cookie = format!("{SESSION_COOKIE}=ok");
+    let secret = "dubarr-v71-secret-token";
+
+    // 1. All 4 unified titles routes require session
+    for (method, path, body) in [
+        (Method::GET, "/api/dubbing/titles", None),
+        (
+            Method::POST,
+            "/api/dubbing/titles/initialize",
+            Some(json!({ "tmdb_id": 9001, "media_type": "tv", "title": "Starlight" })),
+        ),
+        (Method::GET, "/api/dubbing/titles/tmdb:tv:9001", None),
+        (
+            Method::PUT,
+            "/api/dubbing/titles/tmdb:tv:9001",
+            Some(json!({ "title": "Starlight" })),
+        ),
+    ] {
+        let (st, _) = send(&state, method, path, None, body).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "expected 401 for {path}");
+    }
+
+    let (cfg_status, _) = send(
+        &state,
+        Method::PUT,
+        "/api/dubbing/settings",
+        Some(&cookie),
+        Some(json!({
+            "enabled": true,
+            "url": "http://192.168.1.200:8787",
+            "default_model": "eleven_v4",
+            "default_target_language": "vi",
+            "default_mix_mode": "demucs",
+            "default_output_mode": "new_file",
+            "api_key": secret
+        })),
+    )
+    .await;
+    assert_eq!(cfg_status, StatusCode::OK);
+
+    // 2. Traversal rejection on scope_key
+    for method in [Method::GET, Method::PUT] {
+        let body = (method == Method::PUT).then(|| json!({}));
+        let (st, _) = send(
+            &state,
+            method,
+            "/api/dubbing/titles/..bad",
+            Some(&cookie),
+            body,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    // 3. Forward titles routes & multi-tag voice filters
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::GET,
+        "/api/dubbing/titles?q=starlight&media_type=tv",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Get");
+    assert_eq!(parsed["path"], "/api/v1/titles?q=starlight&media_type=tv");
+    assert_eq!(client.last_bearer.lock().unwrap().as_deref(), Some(secret));
+
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::POST,
+        "/api/dubbing/titles/initialize",
+        Some(&cookie),
+        Some(json!({ "tmdb_id": 9001, "media_type": "tv", "title": "Starlight" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Post");
+    assert_eq!(parsed["path"], "/api/v1/titles/initialize");
+    assert_eq!(parsed["received"]["scope_key"], json!("tmdb:tv:9001"));
+
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::GET,
+        "/api/dubbing/titles/tmdb:tv:9001",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Get");
+    assert_eq!(parsed["path"], "/api/v1/titles/tmdb:tv:9001");
+
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::PUT,
+        "/api/dubbing/titles/tmdb:tv:9001",
+        Some(&cookie),
+        Some(json!({ "title": "Học Viện Ánh Sao" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Put");
+    assert_eq!(parsed["path"], "/api/v1/titles/tmdb:tv:9001");
+
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::GET,
+        "/api/dubbing/voices?gender=female&age=young&accent=southern&style=Warm&q=linh&language=vi",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    let voices_path = parsed["path"].as_str().unwrap();
+    for needle in [
+        "gender=female",
+        "age=young",
+        "accent=southern",
+        "style=Warm",
+        "q=linh",
+        "language=vi",
+    ] {
+        assert!(
+            voices_path.contains(needle),
+            "missing {needle} in {voices_path}"
+        );
+    }
+}

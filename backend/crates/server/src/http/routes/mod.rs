@@ -816,6 +816,22 @@ fn dubbing_routes() -> Vec<RouteEntry> {
             "/api/dubbing/series-bible/:scope_key/regenerate",
             dubbing::regenerate_series_bible,
         ),
+        entry(Verb::Get, "/api/dubbing/titles", dubbing::list_titles),
+        entry(
+            Verb::Post,
+            "/api/dubbing/titles/initialize",
+            dubbing::initialize_title,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/titles/:scope_key",
+            dubbing::get_title,
+        ),
+        entry(
+            Verb::Put,
+            "/api/dubbing/titles/:scope_key",
+            dubbing::put_title,
+        ),
         entry(
             Verb::Post,
             "/api/dubbing/jobs/:job_id/remix",

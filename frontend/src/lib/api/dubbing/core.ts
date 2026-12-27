@@ -195,12 +195,24 @@ export interface DubbingHealthResponse {
   [key: string]: unknown;
 }
 
+export interface DubbingVoicesFacets {
+  genders: string[];
+  ages: string[];
+  accents: string[];
+  styles: string[];
+}
+
 export interface DubbingVoice {
   voice_id: string;
   name: string;
   provider?: string;
   language?: string | null;
   labels?: Record<string, unknown>;
+  tags?: string[];
+  gender?: string | null;
+  age?: string | null;
+  accent?: string | null;
+  style?: string | null;
   preview_url?: string | null;
   [key: string]: unknown;
 }
@@ -211,6 +223,7 @@ export interface DubbingVoicesResponse {
   total: number;
   page: number;
   page_size: number;
+  facets?: DubbingVoicesFacets;
   voices: DubbingVoice[];
 }
 
@@ -814,6 +827,7 @@ export interface DubbingBatchPlanOptions {
   voice_mapping_revision?: string | null;
   review_mode?: 'exceptions_only' | 'auto' | 'preview_required' | string;
   auto_approve?: boolean;
+  review_in_studio?: boolean;
   enable_emotion_director?: boolean;
   unknown_fallback_policy?: DubbingUnknownFallbackPolicy;
   unknown_auto_fallback_threshold_pct?: number;
@@ -1281,6 +1295,10 @@ export function fetchDubbingVoices(
     provider?: string;
     q?: string;
     language?: string;
+    gender?: string;
+    age?: string;
+    accent?: string;
+    style?: string;
     page?: number;
     page_size?: number;
     refresh?: boolean;
@@ -1291,6 +1309,10 @@ export function fetchDubbingVoices(
       provider: params.provider || undefined,
       q: params.q || undefined,
       language: params.language || undefined,
+      gender: params.gender || undefined,
+      age: params.age || undefined,
+      accent: params.accent || undefined,
+      style: params.style || undefined,
       page: params.page ?? 1,
       page_size: params.page_size ?? 25,
       refresh: params.refresh,

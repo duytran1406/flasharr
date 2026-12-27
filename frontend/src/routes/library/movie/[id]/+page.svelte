@@ -18,6 +18,7 @@
   import { movieArrController } from '$lib/components/media/libraryTitleController.svelte';
   import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
   import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
+  import DubbingBibleLinkCard from '$lib/components/dubbing/DubbingBibleLinkCard.svelte';
   import DubbingContextMenu, {
     type ContextMenuItem,
   } from '$lib/components/dubbing/DubbingContextMenu.svelte';
@@ -581,6 +582,12 @@
           onOpenSubtitles={() => (subtitleModalOpen = true)}
           onRemoved={() => void goto(resolve('/library'))}
           onFilesChanged={reloadMovie}
+        />
+        <DubbingBibleLinkCard
+          mediaType="movie"
+          tmdbId={realTmdbId}
+          title={movie.title}
+          fromPath={`/library/movie/${movie.library_id}`}
         />
       </aside>
     </div>

@@ -300,6 +300,14 @@ pub struct DubbingVoicesQuery {
     #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
+    pub gender: Option<String>,
+    #[serde(default)]
+    pub age: Option<String>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub style: Option<String>,
+    #[serde(default)]
     pub page: Option<u32>,
     #[serde(default)]
     pub page_size: Option<u32>,
@@ -307,6 +315,15 @@ pub struct DubbingVoicesQuery {
     pub refresh: Option<bool>,
     #[serde(default)]
     pub dry_run: Option<bool>,
+}
+
+/// Query parameters for `GET /api/dubbing/titles`.
+#[derive(Debug, Default, Deserialize)]
+pub struct DubbingTitlesQuery {
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub media_type: Option<String>,
 }
 
 /// Query parameters for `GET /api/dubbing/voices/:voice_id/sample.mp3`.

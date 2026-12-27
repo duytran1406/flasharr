@@ -37,6 +37,7 @@
   import { isFutureEpisode, libraryActions, resolveLibraryPoster } from '$lib/services/libraryCrud';
   import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
   import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
+  import DubbingBibleLinkCard from '$lib/components/dubbing/DubbingBibleLinkCard.svelte';
   import DubbingContextMenu, {
     type ContextMenuItem,
   } from '$lib/components/dubbing/DubbingContextMenu.svelte';
@@ -938,6 +939,12 @@
           onOpenMonitorSeasons={() => (showMonitorModal = true)}
           onRemoved={() => void goto(resolve('/library'))}
           onFilesChanged={reloadSeries}
+        />
+        <DubbingBibleLinkCard
+          mediaType="tv"
+          tmdbId={realSeriesTmdbId}
+          title={series.title}
+          fromPath={`/library/series/${series.library_id}`}
         />
       </aside>
     </div>

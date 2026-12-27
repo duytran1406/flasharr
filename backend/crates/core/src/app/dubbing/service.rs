@@ -640,7 +640,7 @@ impl DubbingService {
             return ImportedFileEnrichment {
                 media_type: "episode",
                 label,
-                scope_key: tmdb_id.map(|id| format!("tmdb:tv:{id}")),
+                scope_key: super::models::canonical_scope_key("episode", tmdb_id.map(i64::from)),
                 tmdb_id,
                 tvdb_id,
                 imdb_id,
@@ -674,7 +674,7 @@ impl DubbingService {
             return ImportedFileEnrichment {
                 media_type: "movie",
                 label,
-                scope_key: tmdb_id.map(|id| format!("tmdb:movie:{id}")),
+                scope_key: super::models::canonical_scope_key("movie", tmdb_id.map(i64::from)),
                 tmdb_id,
                 tvdb_id: None,
                 imdb_id,

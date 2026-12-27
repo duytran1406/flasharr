@@ -2,7 +2,6 @@
   import {
     AudioLines,
     AudioWaveform,
-    BookOpen,
     ExternalLink,
     Pause,
     Play,
@@ -55,6 +54,7 @@
   import DubbingRuntimeSettingsModal from '$lib/components/dubbing/DubbingRuntimeSettingsModal.svelte';
   import DubbingStickyTelemetryBar from '$lib/components/dubbing/DubbingStickyTelemetryBar.svelte';
   import DubbingTelemetryStrip from '$lib/components/dubbing/DubbingTelemetryStrip.svelte';
+  import DubbingVoicesBiblePanel from '$lib/components/dubbing/DubbingVoicesBiblePanel.svelte';
   import {
     LucianDetailDrawer,
     type LucianDetailItem,
@@ -80,6 +80,30 @@
   let drawerOpen = $state(false);
   let drawerJobId = $state<string | null>(null);
   let cueStudioJobId = $state<string | null>(null);
+  let deepLinkScope = $state<string | null>(null);
+  let deepLinkTitle = $state<string | null>(null);
+  let deepLinkFrom = $state<string | null>(null);
+
+  function applyDubbingUrlParams(params: URLSearchParams) {
+    const section = params.get('section')?.trim().toLowerCase();
+    const scope = params.get('scope')?.trim();
+    const title = params.get('title')?.trim();
+    const from = params.get('from')?.trim();
+    if (section === 'voices' || scope) {
+      activeSection = 'voices';
+    } else if (
+      section === 'queue' ||
+      section === 'cue-studio' ||
+      section === 'telemetry' ||
+      section === 'settings'
+    ) {
+      activeSection = section;
+    }
+    if (scope) deepLinkScope = scope;
+    if (title) deepLinkTitle = title;
+    if (from && from.startsWith('/') && !from.startsWith('//')) deepLinkFrom = from;
+    else if (!from) deepLinkFrom = null;
+  }
 
   type BusyActionKind = 'approve' | 'pause' | 'resume' | 'retry' | 'reconcile' | 'cancel' | 'delete';
   let busyIds = new SvelteSet<string>();
@@ -409,6 +433,7 @@
 
   afterNavigate(({ to }) => {
     if (!to?.url.pathname.startsWith('/dubbing')) return;
+    applyDubbingUrlParams(to.url.searchParams);
     if (configured) {
       void syncNow();
       const queryJob = to.url.searchParams.get('job')?.trim();
@@ -420,6 +445,7 @@
   });
 
   onMount(() => {
+    applyDubbingUrlParams($page.url.searchParams);
     pageHeader.set({
       kind: 'title',
       icon: 'dubbing',
@@ -674,39 +700,17 @@
           onChanged={() => void syncNow()}
         />
       {:else if activeSection === 'voices'}
-        <section class="bento-card dp-section" aria-label="Voices and Series Bible">
-          <div class="dp-section-head">
-            <div class="dp-section-title">
-              <BookOpen size={17} aria-hidden="true" />
-              <div>
-                <h2>Voices &amp; Series Bible</h2>
-                <p class="dp-sub">Speaker rosters, series voiceprints, and casting policies across active batches.</p>
-              </div>
-            </div>
-            {#if !viewerMode}
-              <Button variant="secondary" size="sm" onclick={() => (dubbingStore.runtimeSettingsOpen = true)}>
-                <SlidersHorizontal size={14} aria-hidden="true" /> Configure Providers &amp; Defaults
-              </Button>
-            {/if}
-          </div>
-
-          {#if seriesRosterSummary.length === 0}
-            <p class="dp-muted">No series or movie batches found yet. Launch a dub to populate rosters.</p>
-          {:else}
-            <div class="dp-bible-grid">
-              {#each seriesRosterSummary as item (item.title)}
-                <article class="dp-bible-card">
-                  <strong>{item.title}</strong>
-                  <div class="dp-bible-meta mono">
-                    <span>{item.done}/{item.count} done</span>
-                    <span>·</span>
-                    <span>{item.speakers} speakers</span>
-                  </div>
-                </article>
-              {/each}
-            </div>
-          {/if}
-        </section>
+        <DubbingVoicesBiblePanel
+          scopeKey={deepLinkScope}
+          initialTitle={deepLinkTitle}
+          backHref={deepLinkFrom}
+          readOnly={viewerMode}
+          onSelectScope={(nextScope, nextTitle) => {
+            deepLinkScope = nextScope;
+            if (nextTitle) deepLinkTitle = nextTitle;
+          }}
+          onOpenSettings={viewerMode ? undefined : () => (dubbingStore.runtimeSettingsOpen = true)}
+        />
       {:else if activeSection === 'telemetry'}
         <DubbingTelemetryStrip
           health={dubbingStore.health}
