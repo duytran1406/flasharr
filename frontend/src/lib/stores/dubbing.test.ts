@@ -76,66 +76,68 @@ describe('DubbingStore', () => {
 
   it('resumes an existing conflicting active batch and supports cancel-and-restart', async () => {
     const calls: string[] = [];
-    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      calls.push(`${method} ${url}`);
-      if (url.endsWith('/api/dubbing/scope/expand')) {
-        return new Response(
-          JSON.stringify({
-            scope: 'episode',
-            scope_ref: 'ep:1789',
-            title: 'Show S01E01',
-            items: [
-              {
-                library_file_id: 1789,
-                label: 'S01E01',
-                media_type: 'episode',
-                canonical_path: '/data/media/tv/Show/S01E01.mkv',
-                audio_tracks: [],
-                subtitle_tracks: [],
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      if (url.includes('/api/dubbing/batches?limit=50')) {
-        return new Response(
-          JSON.stringify({
-            batches: [
-              {
-                id: 'b-active',
-                scope: 'episode',
-                scope_ref: 'ep:1789',
-                status: 'awaiting_approval',
-                jobs: [{ id: 'j-1', file_id: '1789', status: 'awaiting_approval' }],
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      if (url.endsWith('/api/dubbing/batches/b-active')) {
-        return new Response(
-          JSON.stringify({
-            id: 'b-active',
-            scope: 'episode',
-            scope_ref: 'ep:1789',
-            status: 'awaiting_approval',
-            jobs: [{ id: 'j-1', file_id: '1789', status: 'awaiting_approval', speakers: [] }],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      if (url.endsWith('/api/dubbing/batches/b-active/cancel')) {
-        return new Response(JSON.stringify({ id: 'b-active', status: 'cancelled' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response('{}', { status: 404 });
-    });
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        calls.push(`${method} ${url}`);
+        if (url.endsWith('/api/dubbing/scope/expand')) {
+          return new Response(
+            JSON.stringify({
+              scope: 'episode',
+              scope_ref: 'ep:1789',
+              title: 'Show S01E01',
+              items: [
+                {
+                  library_file_id: 1789,
+                  label: 'S01E01',
+                  media_type: 'episode',
+                  canonical_path: '/data/media/tv/Show/S01E01.mkv',
+                  audio_tracks: [],
+                  subtitle_tracks: [],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('/api/dubbing/batches?limit=50')) {
+          return new Response(
+            JSON.stringify({
+              batches: [
+                {
+                  id: 'b-active',
+                  scope: 'episode',
+                  scope_ref: 'ep:1789',
+                  status: 'awaiting_approval',
+                  jobs: [{ id: 'j-1', file_id: '1789', status: 'awaiting_approval' }],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.endsWith('/api/dubbing/batches/b-active')) {
+          return new Response(
+            JSON.stringify({
+              id: 'b-active',
+              scope: 'episode',
+              scope_ref: 'ep:1789',
+              status: 'awaiting_approval',
+              jobs: [{ id: 'j-1', file_id: '1789', status: 'awaiting_approval', speakers: [] }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.endsWith('/api/dubbing/batches/b-active/cancel')) {
+          return new Response(JSON.stringify({ id: 'b-active', status: 'cancelled' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('{}', { status: 404 });
+      });
     configureClient({ fetch: fetchMock });
 
     const store = new DubbingStore();
@@ -541,10 +543,12 @@ describe('DubbingStore', () => {
         });
       }
       if (url.endsWith('/api/dubbing/batches/b-cached')) {
-        return new Response(JSON.stringify({ id: 'b-cached', jobs: [{ id: 'j-cached', status: 'demucs' }] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        },
+        return new Response(
+          JSON.stringify({ id: 'b-cached', jobs: [{ id: 'j-cached', status: 'demucs' }] }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
         );
       }
       return new Response('{}', { status: 404 });
@@ -559,7 +563,13 @@ describe('DubbingStore', () => {
         batch_id: 'b-cached',
         title: 'Cached Series',
         status: 'demucs',
-        jobs: [{ id: 'j-cached', batch_id: 'b-cached', label: 'Cached Ep 1', status: 'demucs', progress: 0.25 ,
+        jobs: [
+          {
+            id: 'j-cached',
+            batch_id: 'b-cached',
+            label: 'Cached Ep 1',
+            status: 'demucs',
+            progress: 0.25,
           },
         ],
       },
@@ -572,7 +582,12 @@ describe('DubbingStore', () => {
 
     resolveDetail(
       new Response(
-        JSON.stringify({ id: 'j-cached', batch_id: 'b-cached', label: 'Cached Ep 1', status: 'demucs', progress: 0.3 ,
+        JSON.stringify({
+          id: 'j-cached',
+          batch_id: 'b-cached',
+          label: 'Cached Ep 1',
+          status: 'demucs',
+          progress: 0.3,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
@@ -737,7 +752,7 @@ describe('DubbingStore', () => {
     expect(store.batches[0].status).toBe('mixing');
     expect(store.batches[0].progress).toBeCloseTo(0.8);
     expect((store.batches[0] as Record<string, unknown>).completed_count).toBe(1);
-    const jobs =store.batches[0].jobs;
+    const jobs = store.batches[0].jobs;
     if (!jobs) throw new Error('Missing batch jobs');
     expect(jobs[0].status).toBe('mixing');
     expect(jobs[0].progress).toBeCloseTo(0.75);

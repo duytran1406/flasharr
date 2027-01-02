@@ -255,7 +255,6 @@ describe('summarizeDashboardSystemHealth', () => {
         summary: { ok: 6, warn: 0, fail: 0 },
         seeding: [],
         checks: [],
-
         telemetry: [],
       },
     );
@@ -281,7 +280,11 @@ describe('summarizeDashboardSystemHealth', () => {
     );
     expect(health.label).toBe('Degraded');
     expect(health.tone).toBe('danger');
-    expect(health.items[0]).toEqual({ key: 'fshare', label: 'Fshare', value: 'Error', tone: 'danger' ,
+    expect(health.items[0]).toEqual({
+      key: 'fshare',
+      label: 'Fshare',
+      value: 'Error',
+      tone: 'danger',
     });
   });
 });

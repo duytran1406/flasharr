@@ -45,7 +45,8 @@
   const actorHint = $derived.by(() => {
     if (!character) return '';
     return [...(character.actor_names ?? []), ...(character.actors ?? [])]
-      .filter((s, idx, arr) => typeof s === 'string' && s.trim().length > 0 && arr.indexOf(s) === idx,
+      .filter(
+        (s, idx, arr) => typeof s === 'string' && s.trim().length > 0 && arr.indexOf(s) === idx,
       )
       .join(', ');
   });
@@ -64,7 +65,9 @@
   );
   const currentLocked = $derived(draft?.locked ?? Boolean(character?.locked));
   const candidates = $derived(
-    character && Array.isArray(character.top_candidates) ? character.top_candidates.slice(0, 3) : [],
+    character && Array.isArray(character.top_candidates)
+      ? character.top_candidates.slice(0, 3)
+      : [],
   );
 
   const voiceOptions = $derived.by(() => {
@@ -144,7 +147,10 @@
               <span class="cm-avatar-fallback">{characterInitials(displayName)}</span>
             {/if}
             {#if insetActorImg}
-              <span class="cm-avatar-inset" title={actorHint ? `Actor / Voice: ${actorHint}` : 'Actor / Voice'}>
+              <span
+                class="cm-avatar-inset"
+                title={actorHint ? `Actor / Voice: ${actorHint}` : 'Actor / Voice'}
+              >
                 <img
                   src={insetActorImg}
                   alt={actorHint || displayName}
