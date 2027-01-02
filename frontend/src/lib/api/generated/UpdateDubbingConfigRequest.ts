@@ -6,4 +6,4 @@
  * Omit `api_key` to keep the existing secret; send `""` to remove it.
  * Legacy pipeline fields are optional and ignored by outbound webhooks (Single Source of Truth = Dubarr).
  */
-export type UpdateDubbingConfigRequest = { enabled: boolean, url: string, default_model?: string, default_target_language?: string, default_mix_mode?: string, default_output_mode?: string, auto_dub_enabled: boolean, dubarr_auto_subtitle_fallback?: boolean, auto_dub_auto_approve?: boolean, auto_dub_max_unknown_bps?: number, auto_dub_budget_cap_cents?: number, api_key?: string, };
+export type UpdateDubbingConfigRequest = { enabled: boolean, url: string, default_model?: string, default_target_language?: string, default_mix_mode?: string, default_output_mode?: string, auto_dub_enabled: boolean, dubarr_auto_subtitle_fallback: boolean, auto_dub_auto_approve?: boolean, auto_dub_max_unknown_bps?: number, auto_dub_budget_cap_cents?: number, api_key?: string, };

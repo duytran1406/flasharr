@@ -7,4 +7,8 @@ export type SubtitleSearchRequest = { file_id?: number | null, movie_id?: number
 /**
  * Target ISO subtitle languages; defaults to `["vi", "en"]` when omitted or empty.
  */
-languages: Array<string>, include_hearing_impaired?: boolean | null, };
+languages: Array<string>, include_hearing_impaired?: boolean | null, 
+/**
+ * Optional provider IDs to skip (case-insensitive, e.g. `["dubarr"]`).
+ */
+exclude_providers?: Array<string> | null, };

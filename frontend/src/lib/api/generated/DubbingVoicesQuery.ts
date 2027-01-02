@@ -3,4 +3,4 @@
 /**
  * Query parameters for `GET /api/dubbing/voices`.
  */
-export type DubbingVoicesQuery = { provider: string | null, q: string | null, language: string | null, page: number | null, page_size: number | null, refresh: boolean | null, dry_run: boolean | null, };
+export type DubbingVoicesQuery = { provider: string | null, q: string | null, language: string | null, gender: string | null, age: string | null, accent: string | null, style: string | null, page: number | null, page_size: number | null, refresh: boolean | null, dry_run: boolean | null, };
