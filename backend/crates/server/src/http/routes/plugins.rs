@@ -644,6 +644,33 @@ mod stream_integration {
         Ok(())
     }
     #[tokio::test]
+    async fn invalid_source_settings_never_persist() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let config = Arc::new(
+            config_services(
+                dir.path(),
+                flasharr_store::SecretKey::from_bytes([8; 32]),
+                false,
+            )
+            .await?,
+        );
+        let state = AppState::new(Arc::new(Owner), vec![]).with_config(config.clone());
+        for (plugin, settings) in [
+            ("web_stream", json!({"base_url":"https://127.0.0.1/api"})),
+            (
+                "nuvio",
+                json!({"manifest_url":"http://example.com/manifest.json"}),
+            ),
+        ] {
+            let (status, response) = call(&state,"POST","/api/plugin-instances",json!({"plugin":plugin,"name":"Invalid","enabled":true,"settings":settings,"secrets":{}}),true).await?;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert!(!response.to_string().contains("synthetic-key"));
+        }
+        assert!(config.plugins.list().await?.is_empty());
+        assert!(config.registry.instances().is_empty());
+        Ok(())
+    }
+    #[tokio::test]
     async fn encrypted_youtube_crud_hot_reload_auth_and_legacy_materialize()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
