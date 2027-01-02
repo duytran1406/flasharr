@@ -19,7 +19,8 @@ pub fn map(
     episode: Option<u32>,
 ) -> Vec<(String, String)> {
     let mut streams = match preset {
-        "generic" | "vidrock" => vidrock::map(body, season, episode),
+        "generic" => generic(body, season, episode),
+        "vidrock" => vidrock::map(body, season, episode),
         "ophim" => ophim::map(body, season, episode),
         "kkphim" => kkphim::map(body, season, episode),
         "nguonc" => nguonc::map(body, season, episode),
@@ -58,7 +59,25 @@ fn selected(item: &Value, parent: &Value, season: Option<u32>, episode: Option<u
         && episode.is_none_or(|n| actual_episode == Some(n))
 }
 
+fn generic(body: &Value, season: Option<u32>, episode: Option<u32>) -> Vec<(String, String)> {
+    let Some(streams) = body.get("streams").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    streams
+        .iter()
+        .filter(|item| selected(item, body, season, episode))
+        .filter_map(|item| {
+            let url = item.get("url").and_then(|value| stream_url(value, true))?;
+            Some((url, label(item, "Stream")))
+        })
+        .collect()
+}
+
 fn hls(value: &Value) -> Option<String> {
+    stream_url(value, false)
+}
+
+fn stream_url(value: &Value, allow_mp4: bool) -> Option<String> {
     let raw = value.as_str()?;
     let url = reqwest::Url::parse(raw).ok()?;
     // Guard every URL again at the network boundary; parsing is not SSRF protection.
@@ -67,7 +86,10 @@ fn hls(value: &Value) -> Option<String> {
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
-        || !url.path().to_ascii_lowercase().ends_with(".m3u8")
+        || !(url.path().to_ascii_lowercase().ends_with(".m3u8")
+            || (allow_mp4
+                && url.scheme() == "https"
+                && url.path().to_ascii_lowercase().ends_with(".mp4")))
     {
         return None;
     }
@@ -128,6 +150,17 @@ mod tests {
             map("generic", &body, None, None),
             vec![("https://example.test/public.m3u8".into(), "Public".into())]
         );
+    }
+
+    #[test]
+    fn generic_accepts_https_mp4_only() {
+        let body = json!({"streams":[
+            {"url":"https://example.test/public.mp4","label":"Public"},
+            {"url":"http://example.test/insecure.mp4"},
+            {"url":"https://example.test/embed"}
+        ]});
+        assert_eq!(map("generic", &body, None, None).len(), 1);
+        assert!(map("vidrock", &body, None, None).is_empty());
     }
 
     #[test]
