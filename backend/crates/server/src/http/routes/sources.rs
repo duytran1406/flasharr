@@ -3,7 +3,7 @@
 //! - `GET  /api/sources/lookup`
 //! - `POST /api/sources/materialize`
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 
 use crate::http::{
     dto::sources::{
@@ -35,14 +35,27 @@ pub async fn lookup(
 /// `POST /api/sources/materialize` — exchanges an opaque handle for a fresh playback URL.
 pub async fn materialize(
     State(state): State<AppState>,
-    ApiJson(body): ApiJson<MaterializeRequestDto>,
-) -> Result<Json<MaterializedSourceDto>, ApiError> {
+    ApiJson(body): ApiJson<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if body.get("video_id").is_some() {
+        let request = serde_json::from_value(body).map_err(|_| {
+            ApiError::new(ErrorCode::Invalid, "Invalid YouTube materialize request.")
+        })?;
+        let Json(playback) = super::youtube::materialize(State(state), ApiJson(request)).await?;
+        return serde_json::to_value(playback)
+            .map(Json)
+            .map_err(|_| ApiError::new(ErrorCode::Invalid, "Invalid playback response."));
+    }
+    let body: MaterializeRequestDto = serde_json::from_value(body)
+        .map_err(|_| ApiError::new(ErrorCode::Invalid, "Invalid materialize request."))?;
     let svc = state.sources.as_ref().ok_or_else(|| {
         ApiError::new(
             ErrorCode::Unavailable,
             "Source lookup service is not enabled.",
         )
     })?;
-    let res = svc.materialize(body.into()).await?;
-    Ok(Json(res.into()))
+    let res: MaterializedSourceDto = svc.materialize(body.into()).await?.into();
+    serde_json::to_value(res)
+        .map(Json)
+        .map_err(|_| ApiError::new(ErrorCode::Invalid, "Invalid materialize response."))
 }

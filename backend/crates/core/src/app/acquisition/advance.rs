@@ -11,11 +11,11 @@ use super::{
 };
 use crate::{
     domain::{
+        CoreError, ErrorClass,
         acquisition::{Acquisition, AcquisitionEvent, AcquisitionFile, AcquisitionState},
         ids::AcquisitionId,
         plan::{Executor, PlanStep, StepStatus, Transport},
         time::Timestamp,
-        CoreError, ErrorClass,
     },
     ports::{
         ClientCommand, ClientJob, ClientRef, DirectLink, DownloadClient, JobPayload, ResolveOutcome,
@@ -140,6 +140,9 @@ impl Supervisor {
     /// plan of what will be downloaded is stored before the client is called, so
     /// a crash in between is recovered by asking the client what it has.
     async fn resolve_step(&self, acquisition: Acquisition) -> Result<bool, CoreError> {
+        if let Err(error) = super::stream_only_guard::ensure_downloadable(&acquisition.locator) {
+            return self.step_failed(acquisition, error).await;
+        }
         if let Some(until) = waiting_until(&acquisition) {
             if until > self.now() {
                 self.schedule(&acquisition.id, until);

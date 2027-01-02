@@ -47,3 +47,5 @@ pub use providers::{Providers, RegistryProviders};
 pub use recovery::{Recovery, RecoveryReport, UNFINISHED};
 pub use service::{AcquisitionService, CreateOutcome, NewAcquisition, TorrentLocatorResolver};
 pub use supervisor::{PipelineConfig, PipelineParts, Supervisor};
+
+pub mod stream_only_guard;

@@ -10,6 +10,8 @@ repository.workspace = true
 flasharr-core.workspace = true
 
 async-trait.workspace = true
+aes-gcm.workspace = true
+rquickjs = "0.9"
 rand.workspace = true
 futures-util.workspace = true
 hyper = { version = "0.14", default-features = false, features = ["client", "tcp"] }

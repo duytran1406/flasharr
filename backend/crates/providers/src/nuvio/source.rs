@@ -27,10 +27,14 @@ impl NuvioSource {
         Ok(Self {
             id,
             manifest_url: manifest::public_https(raw)?,
-            sandbox: QuickJsSandbox::default(),
+            sandbox: QuickJsSandbox,
         })
     }
 
+    pub async fn test(&self) -> Result<(), CoreError> {
+        self.load().await?;
+        Ok(())
+    }
     async fn load(&self) -> Result<Manifest, CoreError> {
         let bytes = manifest::fetch(&self.manifest_url, manifest::MAX_MANIFEST_BYTES).await?;
         Manifest::parse(&bytes, &self.manifest_url)

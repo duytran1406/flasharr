@@ -18,8 +18,8 @@ use flasharr_core::{
         },
         auth::{AuthPorts, AuthService, SessionPolicy},
         embedded_arr::{
-            store_port::EmbeddedCatalogStore, DiskSpaceProbe, EmbeddedAutomationTrigger,
-            EmbeddedLibraryManager,
+            DiskSpaceProbe, EmbeddedAutomationTrigger, EmbeddedLibraryManager,
+            store_port::EmbeddedCatalogStore,
         },
         events::EventBus,
         import::Placement,
@@ -31,39 +31,39 @@ use flasharr_core::{
         },
     },
     domain::{
+        CoreError,
         event::DomainEvent,
         ids::{ClientId, ProviderId},
-        locator::{locator_from_torrent_bytes, Locator, SensitiveUrl, TorrentSource},
+        locator::{Locator, SensitiveUrl, TorrentSource, locator_from_torrent_bytes},
         media::{ExternalIds, MediaKind, MediaRef},
-        CoreError,
     },
     ports::{
-        subtitles::SubtitleCatalogStore, AcquisitionRepo, Clock, DiscoverQuery, DownloadClient,
-        FileOps, LibraryAdmin, LibraryKind, LibraryManager, LinkResolver, MediaDetails,
-        MediaSummary, MetadataProvider, Page, PluginInstanceRepo, SeasonDetails, SecretStore,
+        AcquisitionRepo, Clock, DiscoverQuery, DownloadClient, FileOps, LibraryAdmin, LibraryKind,
+        LibraryManager, LinkResolver, MediaDetails, MediaSummary, MetadataProvider, Page,
+        PluginInstanceRepo, SeasonDetails, SecretStore, subtitles::SubtitleCatalogStore,
     },
 };
-use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
+use flasharr_engine::{DownloadSettings, Engine, EngineConfig, ResolverLookup, follow_settings};
 use flasharr_providers::{
     fshare::folders::sync::SyncService,
-    http_host::{HttpHostResolver, StreamResolver, STREAM_PROVIDER_ID},
+    http_host::{HttpHostResolver, STREAM_PROVIDER_ID, StreamResolver},
     prowlarr::resolver::{
-        ProwlarrResolver, ResolvedProwlarrRef, EXTENSION_KEY as PROWLARR_RESOLVER_KEY,
+        EXTENSION_KEY as PROWLARR_RESOLVER_KEY, ProwlarrResolver, ResolvedProwlarrRef,
     },
     stremio::library::EpisodeLibrary,
 };
 use flasharr_store::{
-    embedded_library::CatalogMediaKind, SecretKey, SqliteAcquisitionRepo, SqliteCatalogIndex,
-    SqliteCatalogSourceRepo, SqliteEmbeddedLibraryRepo, SqliteMetadataCache,
-    SqlitePluginInstanceRepo, SqliteSecretStore, SqliteSessionRepo, SqliteSettingsRepo,
-    SqliteUserRepo, Store,
+    SecretKey, SqliteAcquisitionRepo, SqliteCatalogIndex, SqliteCatalogSourceRepo,
+    SqliteEmbeddedLibraryRepo, SqliteMetadataCache, SqlitePluginInstanceRepo, SqliteSecretStore,
+    SqliteSessionRepo, SqliteSettingsRepo, SqliteUserRepo, Store,
+    embedded_library::CatalogMediaKind,
 };
 use tokio_util::sync::CancellationToken;
 
 use super::{
     demo_plugin,
     embedded_arr_wiring::{
-        start_embedded_scheduler, EmbeddedSchedulerDeps, SchedulerAutomationBridge,
+        EmbeddedSchedulerDeps, SchedulerAutomationBridge, start_embedded_scheduler,
     },
     system::{RandomIds, SystemClock},
     tasks::TaskSupervisor,
@@ -71,7 +71,7 @@ use super::{
 use crate::{
     config::ServerConfig,
     http::{
-        self,
+        self, RouterOptions,
         auth_adapters::AuthSessions,
         client::ClientOptions,
         routes::{
@@ -80,7 +80,6 @@ use crate::{
         },
         state::{AppState, ConfigServices, EVENT_CHANNEL_CAPACITY, EVENT_RING_CAPACITY},
         ws::WsSettings,
-        RouterOptions,
     },
     infra::{RealFileOps, SettingsPlacementConfig},
 };
@@ -883,6 +882,7 @@ fn plugin_descriptors(
         flasharr_providers::torznab::descriptor(),
         flasharr_providers::http_host::descriptor(),
     ];
+    descriptors.extend(flasharr_providers::stream_plugins::descriptors());
     descriptors.extend(flasharr_providers::trackers_anime::descriptors());
     descriptors.extend(flasharr_providers::trackers_general::descriptors());
     descriptors.extend(flasharr_providers::subtitles::descriptors());

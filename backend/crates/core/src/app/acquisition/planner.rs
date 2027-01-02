@@ -7,10 +7,10 @@
 
 use crate::{
     domain::{
+        CoreError,
         ids::ProviderId,
         locator::Locator,
         plan::{Executor, Plan, Transport},
-        CoreError,
     },
     ports::JobPayload,
 };
@@ -28,6 +28,7 @@ pub fn plan_for(
     cache_hint: Option<&ProviderId>,
     providers: &dyn Providers,
 ) -> Result<Plan, CoreError> {
+    super::stream_only_guard::ensure_downloadable(locator)?;
     let executors = match locator {
         Locator::HostedFile { .. }
         | Locator::HostedFolder { .. }
@@ -148,10 +149,10 @@ mod tests {
     use super::*;
     use crate::{
         domain::{
+            ErrorClass,
             ids::{ClientId, ProviderId},
             info_hash::InfoHash,
             locator::{SensitiveUrl, TorrentSource},
-            ErrorClass,
         },
         ports::{DownloadClient, LinkResolver},
         testing::{FakeDownloadClient, FakeLinkResolver, FixedProviders},

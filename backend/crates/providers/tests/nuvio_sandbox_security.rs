@@ -39,7 +39,7 @@ fn manifest_constructor_rejects_local_or_credentialed_origins() -> Result<(), Co
 
 #[tokio::test]
 async fn sandbox_returns_json_without_ambient_host_capabilities() -> Result<(), CoreError> {
-    let sandbox = QuickJsSandbox::default();
+    let sandbox = QuickJsSandbox;
     let value = sandbox
         .execute(
             r#"
@@ -68,7 +68,7 @@ async fn sandbox_returns_json_without_ambient_host_capabilities() -> Result<(), 
 
 #[tokio::test]
 async fn async_get_streams_resolves_json() -> Result<(), CoreError> {
-    let sandbox = QuickJsSandbox::default();
+    let sandbox = QuickJsSandbox;
     let value = sandbox
         .execute(
             r#"
@@ -89,7 +89,7 @@ async fn async_get_streams_resolves_json() -> Result<(), CoreError> {
 
 #[tokio::test]
 async fn cpu_microtasks_and_unresolved_promises_are_bounded() {
-    let sandbox = QuickJsSandbox::default();
+    let sandbox = QuickJsSandbox;
     for script in [
         "while (true) {}",
         "function getStreams() { while (true) {} }",
@@ -107,7 +107,7 @@ async fn cpu_microtasks_and_unresolved_promises_are_bounded() {
 
 #[tokio::test]
 async fn excessive_allocation_is_rejected() {
-    let sandbox = QuickJsSandbox::default();
+    let sandbox = QuickJsSandbox;
     let result = tokio::time::timeout(
         Duration::from_secs(5),
         sandbox.execute(
@@ -124,7 +124,7 @@ async fn excessive_allocation_is_rejected() {
 
 #[tokio::test]
 async fn script_argument_and_result_sizes_are_bounded() {
-    let sandbox = QuickJsSandbox::default();
+    let sandbox = QuickJsSandbox;
     assert!(
         sandbox
             .execute("function getStreams() { return []; }", json!({}))
@@ -158,7 +158,7 @@ async fn script_argument_and_result_sizes_are_bounded() {
 
 #[tokio::test]
 async fn host_fetch_rejects_local_credentials_and_non_https_targets() {
-    let sandbox = QuickJsSandbox::default();
+    let sandbox = QuickJsSandbox;
     for url in [
         "https://127.0.0.1/",
         "https://[::1]/",
@@ -184,7 +184,7 @@ async fn host_fetch_rejects_local_credentials_and_non_https_targets() {
 
 #[tokio::test]
 async fn commonjs_export_is_async_without_a_module_loader() -> Result<(), CoreError> {
-    let sandbox = QuickJsSandbox::default();
+    let sandbox = QuickJsSandbox;
     for script in [
         "module.exports = {getStreams: async value => { await Promise.resolve(); return [value, typeof require]; }};",
         "exports.getStreams = async value => { await Promise.resolve(); return [value, typeof require]; };",

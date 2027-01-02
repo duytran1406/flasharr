@@ -80,3 +80,5 @@ mod tests {
         assert_eq!(invalid.error.details.unwrap()["fields"][0]["field"], "port");
     }
 }
+
+pub mod youtube;

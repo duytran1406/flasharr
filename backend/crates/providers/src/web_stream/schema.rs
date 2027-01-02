@@ -33,6 +33,10 @@ fn timeout() -> u64 {
 
 impl Settings {
     pub fn parse(mut value: serde_json::Value) -> Result<Self, CoreError> {
+        if let Some(raw) = value.get("mirror_urls").and_then(serde_json::Value::as_str) {
+            value["mirror_urls"] = serde_json::from_str(raw)
+                .map_err(|_| CoreError::invalid("Mirrors must be a JSON array"))?;
+        }
         if let Some(raw) = value.get("headers").and_then(serde_json::Value::as_str) {
             let decoded = serde_json::from_str(raw)
                 .map_err(|_| CoreError::invalid("Headers must be a JSON object"))?;

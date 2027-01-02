@@ -41,3 +41,8 @@ pub mod trackers_anime;
 pub mod trackers_general;
 pub mod trash_guides;
 pub mod tvdb;
+
+pub mod nuvio;
+pub mod stream_plugins;
+pub mod web_stream;
+pub mod youtube;

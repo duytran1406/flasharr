@@ -46,6 +46,9 @@
     type ProwlarrSettings,
   } from '$lib/stores/system';
   import { toasts } from '$lib/stores/toasts';
+  import WebStreamSourcesPanel from '$lib/components/settings/sources/WebStreamSourcesPanel.svelte';
+  import NuvioPluginsPanel from '$lib/components/settings/sources/NuvioPluginsPanel.svelte';
+  import YouTubeSourcePanel from '$lib/components/settings/sources/YouTubeSourcePanel.svelte';
   import StremioAddonsSettings from '$lib/components/settings/StremioAddonsSettings.svelte';
 
   interface ImportFolderSourcesPayload {
@@ -772,6 +775,9 @@
         </div>
       {:else if panelId === 'stremio'}
         <div class="sources-main"><StremioAddonsSettings embeddedInBanner /></div>
+        <WebStreamSourcesPanel />
+        <NuvioPluginsPanel />
+        <YouTubeSourcePanel />
       {/if}
     {/snippet}
   </ExpandingPanels>

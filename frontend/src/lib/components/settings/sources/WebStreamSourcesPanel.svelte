@@ -59,8 +59,12 @@
     enabled = instance?.enabled ?? false;
     preset = text(settings.preset) || 'generic';
     baseUrl = text(settings.base_url);
-    mirrors = Array.isArray(settings.mirror_urls)
-      ? settings.mirror_urls.filter((v) => typeof v === 'string').join('\n')
+    const savedMirrors =
+      typeof settings.mirror_urls === 'string'
+        ? JSON.parse(settings.mirror_urls)
+        : settings.mirror_urls;
+    mirrors = Array.isArray(savedMirrors)
+      ? savedMirrors.filter((v) => typeof v === 'string').join('\n')
       : '';
     timeout = typeof settings.timeout_ms === 'number' ? settings.timeout_ms : 10000;
     manifest = text(settings[plugin === 'nuvio' ? 'manifest_url' : 'remote_manifest_url']);
@@ -89,18 +93,20 @@
     const secrets: Record<string, string | null> = {};
     if (plugin === 'nuvio') settings.manifest_url = publicSourceUrl(manifest);
     else {
-      if (!Number.isInteger(timeout) || timeout < 1000 || timeout > 60000) {
-        throw new Error('Timeout must be between 1000 and 60000 milliseconds.');
+      if (!Number.isInteger(timeout) || timeout < 1000 || timeout > 30000) {
+        throw new Error('Timeout must be between 1000 and 30000 milliseconds.');
       }
       Object.assign(settings, {
         preset,
         base_url: publicSourceUrl(baseUrl),
         timeout_ms: timeout,
-        mirror_urls: mirrors
-          .split('\n')
-          .map((url) => url.trim())
-          .filter(Boolean)
-          .map(publicSourceUrl),
+        mirror_urls: JSON.stringify(
+          mirrors
+            .split('\n')
+            .map((url) => url.trim())
+            .filter(Boolean)
+            .map(publicSourceUrl),
+        ),
         remote_manifest_url: manifest.trim() ? publicSourceUrl(manifest) : null,
       });
       delete settings.headers;
@@ -251,7 +257,7 @@
             name="timeout_ms"
             type="number"
             min="1000"
-            max="60000"
+            max="30000"
             step="1"
             required
             bind:value={timeout}

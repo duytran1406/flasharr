@@ -18,10 +18,12 @@ pub mod source_contract;
 pub mod time;
 
 pub use acquisition::{
-    transition, AcquisitionEvent, AcquisitionFile, AcquisitionState, InvalidTransition,
+    AcquisitionEvent, AcquisitionFile, AcquisitionState, InvalidTransition, transition,
 };
 pub use error::{CoreError, ErrorClass, FieldError};
 pub use ids::{AcquisitionId, CandidateId, ClientId, ProviderId, SearchId, SourceId};
 pub use info_hash::InfoHash;
 pub use locator::{Locator, SensitiveUrl, StreamFormat, StreamHeader};
 pub use time::Timestamp;
+
+pub mod youtube;

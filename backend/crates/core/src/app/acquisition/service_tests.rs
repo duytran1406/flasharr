@@ -3,19 +3,19 @@
 use std::sync::Arc;
 
 use super::{
-    test_support::{drain, request, test_config, Harness, ENGINE, LINK, RESOLVER},
     AcquisitionService, CreateOutcome, NewAcquisition, PipelineParts, Supervisor,
     TorrentLocatorResolver,
+    test_support::{ENGINE, Harness, LINK, RESOLVER, drain, request, test_config},
 };
 use crate::{
     domain::{
+        CoreError, ErrorClass,
         acquisition::{AcquisitionState, Origin},
         event::DomainEvent,
         ids::{ClientId, ProviderId},
         info_hash::InfoHash,
         locator::{Locator, SensitiveUrl, TorrentSource},
         plan::Executor,
-        CoreError, ErrorClass,
     },
     ports::{AcquisitionFilter, AcquisitionRepo, LinkResolver},
     testing::{FakeLinkResolver, FixedProviders, SequentialIds},
@@ -289,8 +289,7 @@ async fn create_resolves_opaque_torrent_locator_before_dedupe_and_persistence() 
             } = &locator
             {
                 if url.expose().starts_with("prowlarr-ref://") {
-                    let hash =
-                        InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap();
+                    let hash = InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap();
                     return Ok(Locator::Torrent {
                         info_hash: Some(hash.clone()),
                         source: TorrentSource::Magnet {
@@ -346,9 +345,7 @@ async fn create_resolves_opaque_torrent_locator_before_dedupe_and_persistence() 
     // Grabbing the equivalent magnet afterwards deduplicates against the resolved acquisition.
     let magnet_req = NewAcquisition {
         locator: Locator::Torrent {
-            info_hash: Some(
-                InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap(),
-            ),
+            info_hash: Some(InfoHash::parse("6162636465666768696a6b6c6d6e6f7071727374").unwrap()),
             source: TorrentSource::Magnet {
                 uri: SensitiveUrl::new(
                     "magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374",
@@ -427,9 +424,7 @@ async fn dedupe_allows_different_episodes_from_same_pack_and_blocks_overlaps() {
     let locator = Locator::Torrent {
         info_hash: Some(hash),
         source: TorrentSource::Magnet {
-            uri: SensitiveUrl::new(
-                "magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374",
-            ),
+            uri: SensitiveUrl::new("magnet:?xt=urn:btih:6162636465666768696a6b6c6d6e6f7071727374"),
         },
     };
     let harness = Harness::new();
@@ -559,4 +554,30 @@ async fn dedupe_allows_different_episodes_from_same_pack_and_blocks_overlaps() {
         .await
         .unwrap();
     assert!(matches!(ep3, CreateOutcome::Duplicate(existing) if existing.id == s1.id));
+}
+
+#[tokio::test]
+async fn official_embeds_are_rejected_before_acquisition_persistence() -> Result<(), CoreError> {
+    let harness = Harness::new();
+    let error = harness
+        .service
+        .create(request("https://www.youtube.com/embed/AbC012_-xyz"))
+        .await
+        .err()
+        .ok_or_else(|| CoreError::invalid("embed acquisition accepted"))?;
+    assert_eq!(error.class(), &ErrorClass::Permanent);
+    assert!(error.message().contains("StreamOnlySource"));
+    let (all, _) = harness
+        .service
+        .list(
+            &AcquisitionFilter::default(),
+            &crate::ports::PageRequest {
+                limit: 10,
+                cursor: None,
+            },
+        )
+        .await?;
+    assert!(all.is_empty());
+    assert_eq!(harness.resolver.resolve_calls.count(), 0);
+    Ok(())
 }

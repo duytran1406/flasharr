@@ -14,13 +14,25 @@ use crate::http::{
     state::AppState,
 };
 
-fn provider(state: &AppState) -> Result<&dyn YouTubeProvider, ApiError> {
-    state.youtube.as_deref().ok_or_else(|| {
-        ApiError::new(
-            ErrorCode::Unavailable,
-            "YouTube provider is not configured.",
-        )
-    })
+pub(crate) fn provider(state: &AppState) -> Result<std::sync::Arc<dyn YouTubeProvider>, ApiError> {
+    state
+        .config
+        .as_ref()
+        .and_then(|config| {
+            config.registry.instances().into_iter().find_map(|live| {
+                live.instance
+                    .extensions
+                    .get("youtube")?
+                    .downcast_ref::<std::sync::Arc<dyn YouTubeProvider>>()
+                    .cloned()
+            })
+        })
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "YouTube provider is not configured.",
+            )
+        })
 }
 
 fn validate_video_id(id: &str) -> Result<(), ApiError> {

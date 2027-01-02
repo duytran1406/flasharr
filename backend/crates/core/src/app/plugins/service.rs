@@ -9,17 +9,17 @@ use serde_json::{Map, Value};
 
 use super::{
     descriptor::PluginDescriptor,
-    health::{run_check, CheckResult, HealthMonitor},
+    health::{CheckResult, HealthMonitor, run_check},
 };
 use crate::{
     app::{
         events::EventBus,
-        registry::{parse_settings, Registry},
+        registry::{Registry, parse_settings},
     },
     domain::{
+        CoreError, FieldError,
         event::{DomainEvent, Topic},
         time::Timestamp,
-        CoreError, FieldError,
     },
     ports::{
         Clock, IdGenerator, PluginInstanceRecord, PluginInstanceRepo, ProviderStatus, Secret,
@@ -172,6 +172,7 @@ impl PluginService {
     /// Deletes an instance and every secret it had. Deleting a missing one is `Ok`.
     pub async fn delete(&self, id: &str) -> Result<(), CoreError> {
         self.repo.delete(id).await?;
+        self.registry.remove(id);
         self.secrets.delete_scope(id).await?;
         self.registry.remove(id);
         self.health.forget(id);

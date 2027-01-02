@@ -12,11 +12,11 @@
 
 use std::collections::HashMap;
 
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{Json, extract::State, http::StatusCode};
 use flasharr_core::{app::plugins::InstanceInput, domain::CoreError, ports::PluginInstanceRecord};
 use flasharr_providers::stremio::{
-    self, manifest::parse_install_url, StremioSettings, INSTALL_URL_SECRET, MAX_ADDONS,
-    PRIORITY_SETTING,
+    self, INSTALL_URL_SECRET, MAX_ADDONS, PRIORITY_SETTING, StremioSettings,
+    manifest::parse_install_url,
 };
 use serde_json::Value;
 
@@ -274,14 +274,14 @@ mod tests {
     use std::{sync::Arc, time::Duration};
 
     use axum::{
-        body::{to_bytes, Body},
-        http::{header, Method, Request, StatusCode},
-        routing::get,
         Router,
+        body::{Body, to_bytes},
+        http::{Method, Request, StatusCode, header},
+        routing::get,
     };
     use flasharr_providers::stremio::client::StremioClient;
     use flasharr_store::SecretKey;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use tokio::net::TcpListener;
     use tower::ServiceExt;
 
@@ -290,7 +290,7 @@ mod tests {
         bootstrap::wiring::config_services,
         http::{
             api_router,
-            auth_layer::{SessionUser, SessionValidator, SESSION_COOKIE},
+            auth_layer::{SESSION_COOKIE, SessionUser, SessionValidator},
         },
     };
 
@@ -526,5 +526,227 @@ mod tests {
         assert_eq!(list[0]["name"], "Torrentio");
         assert_eq!(list[0]["settings"]["version"], "0.0.15");
         assert_eq!(list[0]["settings"]["has_custom_config"], true);
+    }
+}
+
+#[cfg(test)]
+mod stream_integration {
+    use crate::{
+        bootstrap::wiring::config_services,
+        http::{
+            api_router,
+            auth_layer::{SESSION_COOKIE, SessionUser, SessionValidator},
+            state::AppState,
+        },
+    };
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode, header},
+    };
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+    struct Owner;
+    #[async_trait::async_trait]
+    impl SessionValidator for Owner {
+        async fn validate(&self, _: &str) -> Option<SessionUser> {
+            Some(SessionUser {
+                user_id: 1,
+                role: flasharr_core::ports::UserRole::Admin,
+            })
+        }
+    }
+    async fn call(
+        state: &AppState,
+        method: &str,
+        path: &str,
+        body: Value,
+        auth: bool,
+    ) -> Result<(StatusCode, Value), Box<dyn std::error::Error>> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json");
+        if auth {
+            request = request.header(header::COOKIE, format!("{SESSION_COOKIE}=owner"));
+        }
+        let response = api_router(state.clone())
+            .oneshot(request.body(Body::from(body.to_string()))?)
+            .await?;
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 1024 * 1024).await?;
+        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Ok((status, value))
+    }
+    fn assert_ciphertext(dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+        for file in std::fs::read_dir(dir)? {
+            let path = file?.path();
+            if path.is_file() {
+                assert!(
+                    !std::fs::read(path)?
+                        .windows(b"synthetic-key".len())
+                        .any(|w| w == b"synthetic-key")
+                );
+            }
+        }
+        Ok(())
+    }
+    async fn assert_legacy_materialize(state: &AppState) -> Result<(), Box<dyn std::error::Error>> {
+        let legacy =
+            json!({"materialize_id":"old-handle","refresh_handle":null,"egress_proxy_url":null});
+        let decoded: crate::http::dto::sources::MaterializeRequestDto =
+            serde_json::from_value(legacy.clone())?;
+        assert_eq!(decoded.materialize_id.as_deref(), Some("old-handle"));
+        let (status, _) = call(state, "POST", "/api/sources/materialize", legacy, true).await?;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn encrypted_youtube_crud_hot_reload_auth_and_legacy_materialize()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let config = Arc::new(
+            config_services(
+                dir.path(),
+                flasharr_store::SecretKey::from_bytes([7; 32]),
+                false,
+            )
+            .await?,
+        );
+        let state = AppState::new(Arc::new(Owner), vec![]).with_config(config.clone());
+        let payload = json!({"plugin":"youtube","name":"Official","enabled":true,"settings":{},"secrets":{"api_key":"synthetic-key-one"}});
+        assert_eq!(
+            call(
+                &state,
+                "POST",
+                "/api/plugin-instances",
+                payload.clone(),
+                false
+            )
+            .await?
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (status, created) =
+            call(&state, "POST", "/api/plugin-instances", payload, true).await?;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(!created.to_string().contains("synthetic-key"));
+        let id = created["id"].as_str().ok_or("missing id")?;
+        assert_eq!(
+            config
+                .secrets
+                .get(id, "api_key")
+                .await?
+                .ok_or("missing secret")?
+                .expose(),
+            "synthetic-key-one"
+        );
+        let old = super::super::youtube::provider(&state)?;
+        let path = format!("/api/plugin-instances/{id}");
+        let update = json!({"name":"Rotated","enabled":true,"settings":{},"secrets":{"api_key":"synthetic-key-two"}});
+        let (status, updated) = call(&state, "PUT", &path, update, true).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!updated.to_string().contains("synthetic-key"));
+        let fresh = super::super::youtube::provider(&state)?;
+        assert!(!Arc::ptr_eq(&old, &fresh));
+        let (status, playback) = call(
+            &state,
+            "POST",
+            "/api/sources/materialize",
+            json!({"video_id":"AbC012_-xyz"}),
+            true,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            playback["embed_url"],
+            "https://www.youtube.com/embed/AbC012_-xyz"
+        );
+        assert_legacy_materialize(&state).await?;
+        let (status, listed) =
+            call(&state, "GET", "/api/plugin-instances", Value::Null, true).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!listed.to_string().contains("synthetic-key"));
+        assert_ciphertext(dir.path())?;
+        call(&state, "DELETE", &path, Value::Null, true).await?;
+        assert!(config.secrets.get(id, "api_key").await?.is_none());
+        assert!(super::super::youtube::provider(&state).is_err());
+        assert_ciphertext(dir.path())?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod stream_factory_integration {
+    use crate::bootstrap::wiring::config_services;
+    use flasharr_core::app::plugins::InstanceInput;
+    use serde_json::json;
+    use std::{collections::HashMap, sync::Arc};
+    #[tokio::test]
+    async fn web_nuvio_secret_merge_search_reload_and_redaction()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let config = config_services(
+            dir.path(),
+            flasharr_store::SecretKey::from_bytes([6; 32]),
+            false,
+        )
+        .await?;
+        let settings = serde_json::from_value(
+            json!({"preset":"generic","base_url":"https://example.com/api","mirror_urls":"[]","timeout_ms":1000,"remote_manifest_url":null}),
+        )?;
+        let mut input = InstanceInput {
+            name: "Web".into(),
+            enabled: true,
+            settings,
+            secrets: HashMap::from([
+                (
+                    "headers".into(),
+                    Some("{\"Authorization\":\"synthetic-token\"}".into()),
+                ),
+                ("aes_key".into(), Some("00".repeat(32))),
+            ]),
+        };
+        let created = config.plugins.create("web_stream", input.clone()).await?;
+        assert!(!format!("{created:?}").contains("synthetic-token"));
+        let old = config
+            .registry
+            .instance(&created.id)
+            .ok_or("missing web")?
+            .instance
+            .search
+            .ok_or("missing search")?;
+        assert_eq!(config.registry.search_sources().len(), 1);
+        input.name = "Changed".into();
+        input.secrets.clear();
+        config.plugins.update(&created.id, input.clone()).await?;
+        let new = config
+            .registry
+            .instance(&created.id)
+            .ok_or("missing reloaded web")?
+            .instance
+            .search
+            .ok_or("missing search")?;
+        assert!(!Arc::ptr_eq(&old, &new));
+        assert!(config.secrets.is_set(&created.id, "headers").await?);
+        input.secrets.insert("headers".into(), None);
+        input.secrets.insert("aes_key".into(), None);
+        config.plugins.update(&created.id, input).await?;
+        assert!(!config.secrets.is_set(&created.id, "headers").await?);
+        config.plugins.delete(&created.id).await?;
+        assert!(config.registry.search_sources().is_empty());
+        let nuvio = InstanceInput {
+            name: "Nuvio".into(),
+            enabled: true,
+            settings: serde_json::from_value(
+                json!({"manifest_url":"https://example.com/manifest.json"}),
+            )?,
+            secrets: HashMap::new(),
+        };
+        let installed = config.plugins.create("nuvio", nuvio).await?;
+        assert_eq!(config.registry.search_sources().len(), 1);
+        config.plugins.delete(&installed.id).await?;
+        assert!(config.registry.search_sources().is_empty());
+        Ok(())
     }
 }

@@ -28,8 +28,8 @@ pub mod search;
 pub mod secrets;
 pub mod subtitles;
 
-pub use alerts::{AlertEvent, AlertKind, AlertNotifier, AlertTriggers, ALERT_NOTIFIER_EXTENSION};
-pub use api_key::{key_from_env, KeySource, Keyed, ProcessKeyProvider};
+pub use alerts::{ALERT_NOTIFIER_EXTENSION, AlertEvent, AlertKind, AlertNotifier, AlertTriggers};
+pub use api_key::{KeySource, Keyed, ProcessKeyProvider, key_from_env};
 pub use cache::{CacheChecker, CacheStatus};
 pub use catalog::{CatalogHit, CatalogIndex, CatalogItem, CatalogQuery};
 pub use client::{
@@ -62,9 +62,11 @@ pub use resolver::{DirectLink, DirectLinkKind, LinkResolver, ResolveOutcome};
 pub use search::{RawCandidate, SearchCaps, SearchQuery, SearchSource};
 pub use secrets::{Secret, SecretStore};
 pub use subtitles::{
+    CatalogSubtitleRecord, DEFAULT_SUBTITLE_LANGUAGES, InMemorySubtitleCatalogStore,
+    SUBTITLE_PROVIDER_EXTENSION, SidecarWriter, StagingSidecarWriter, SubtitleCandidate,
+    SubtitleCatalogStore, SubtitleLang, SubtitlePayload, SubtitleProvider, SubtitleQuery,
     canonical_subtitle_lang, normalize_subtitle_format, normalize_subtitle_lang,
-    normalize_subtitle_languages, CatalogSubtitleRecord, InMemorySubtitleCatalogStore,
-    SidecarWriter, StagingSidecarWriter, SubtitleCandidate, SubtitleCatalogStore, SubtitleLang,
-    SubtitlePayload, SubtitleProvider, SubtitleQuery, DEFAULT_SUBTITLE_LANGUAGES,
-    SUBTITLE_PROVIDER_EXTENSION,
+    normalize_subtitle_languages,
 };
+
+pub mod youtube;

@@ -32,6 +32,11 @@ impl WebStreamSource {
             presets: PresetCache::default(),
         })
     }
+    pub async fn test(&self) -> Result<(), CoreError> {
+        let url = public_url(&self.config.base_url)?;
+        fetch_json(&url, Some(&self.config.headers), self.config.timeout_ms).await?;
+        Ok(())
+    }
     async fn query_body(&self, query: &SearchQuery, preset: &str) -> Result<Value, CoreError> {
         let tmdb = query
             .media

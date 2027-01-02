@@ -15,15 +15,15 @@ use super::{
 };
 use crate::{
     domain::{
-        acquisition::{validate_batch, Acquisition, AcquisitionFile, AcquisitionState, Origin},
+        CoreError,
+        acquisition::{Acquisition, AcquisitionFile, AcquisitionState, Origin, validate_batch},
         ids::AcquisitionId,
         info_hash::InfoHash,
         locator::{
-            decode_base64_bounded, parse_torrent_metadata, Locator, SensitiveUrl, StreamFormat,
-            TorrentSource, MAX_TORRENT_BYTES,
+            Locator, MAX_TORRENT_BYTES, SensitiveUrl, StreamFormat, TorrentSource,
+            decode_base64_bounded, parse_torrent_metadata,
         },
         media::{MediaRef, Target},
-        CoreError,
     },
     ports::{AcquisitionFilter, IdGenerator, PageRequest},
 };
@@ -147,7 +147,10 @@ impl AcquisitionService {
                 source_id: None,
                 stream_label: None,
             };
-            if resolvers.iter().any(|resolver| resolver.handles(&stream_loc)) {
+            if resolvers
+                .iter()
+                .any(|resolver| resolver.handles(&stream_loc))
+            {
                 return Some(stream_loc);
             }
         }
@@ -207,12 +210,13 @@ impl AcquisitionService {
                         fallback_title = meta.name;
                         let paths: Vec<String> =
                             meta.files.iter().map(|f| f.path.clone()).collect();
-                        let allowed = crate::domain::release::file_select::select_torrent_file_indices(
-                            &paths,
-                            request.target.as_ref(),
-                            &selected_files,
-                        )
-                        .map_err(CoreError::invalid)?;
+                        let allowed =
+                            crate::domain::release::file_select::select_torrent_file_indices(
+                                &paths,
+                                request.target.as_ref(),
+                                &selected_files,
+                            )
+                            .map_err(CoreError::invalid)?;
                         initial_files = meta
                             .files
                             .into_iter()
@@ -377,6 +381,7 @@ fn is_http_hls_url(url: &str) -> bool {
 }
 
 fn validate(locator: &Locator) -> Result<(), CoreError> {
+    super::stream_only_guard::ensure_downloadable(locator)?;
     let blank = match locator {
         Locator::HostedFile { url } | Locator::HostedFolder { url } => {
             url.expose().trim().is_empty()

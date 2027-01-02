@@ -32,7 +32,7 @@ pub mod system_logs;
 use axum::{
     handler::Handler,
     http::Method,
-    routing::{on, MethodFilter, MethodRouter},
+    routing::{MethodFilter, MethodRouter, on},
 };
 
 use super::state::AppState;
@@ -916,6 +916,14 @@ fn system_routes() -> Vec<RouteEntry> {
 /// S2S Get-Source & Materialize API (ADR-0021). Authenticated.
 fn source_routes() -> Vec<RouteEntry> {
     vec![
+        entry(Verb::Get, "/api/youtube/search", youtube::search),
+        entry(Verb::Get, "/api/youtube/video/:id", youtube::video),
+        entry(
+            Verb::Get,
+            "/api/youtube/transcript/:id",
+            youtube::transcript,
+        ),
+        entry(Verb::Post, "/api/youtube/test", youtube::test),
         entry(Verb::Get, "/api/sources/lookup", sources::lookup),
         entry(Verb::Post, "/api/sources/materialize", sources::materialize),
     ]
@@ -1123,8 +1131,8 @@ pub(crate) mod testing {
     use std::sync::Arc;
 
     use axum::{
-        body::{to_bytes, Body},
-        http::{header, Method, Request, StatusCode},
+        body::{Body, to_bytes},
+        http::{Method, Request, StatusCode, header},
     };
     use serde_json::Value;
     use tower::ServiceExt;
@@ -1160,8 +1168,8 @@ mod tests {
     use std::collections::HashSet;
 
     use axum::{
-        body::{to_bytes, Body},
-        http::{header, Request, StatusCode},
+        body::{Body, to_bytes},
+        http::{Request, StatusCode, header},
     };
     use serde_json::Value;
     use tower::ServiceExt;
@@ -1283,3 +1291,5 @@ mod tests {
         assert_eq!(body["error"]["code"], "method_not_allowed");
     }
 }
+
+pub mod youtube;

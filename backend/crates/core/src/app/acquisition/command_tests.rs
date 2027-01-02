@@ -9,16 +9,16 @@ use std::{
 use async_trait::async_trait;
 
 use super::{
-    test_support::{drain, reference, secs, Harness, SpyClient, ENGINE},
     NewAcquisition,
+    test_support::{ENGINE, Harness, SpyClient, drain, reference, secs},
 };
 use crate::{
     domain::{
+        CoreError, ErrorClass,
         acquisition::{Acquisition, AcquisitionState as S},
         event::{DomainEvent, Progress},
         ids::{AcquisitionId, ClientId},
         plan::StepStatus,
-        CoreError, ErrorClass,
     },
     ports::{
         AcquisitionFilter, AcquisitionRepo, ClientCommand, ClientEvent, ClientItemState,
@@ -131,13 +131,19 @@ async fn removing_a_completed_external_download_leaves_its_files_alone() {
     use crate::domain::plan::{Executor, Plan};
 
     let harness = Harness::new();
-    let mut done = harness.insert("done-ext", S::Completed, Some("done-ext")).await;
+    let mut done = harness
+        .insert("done-ext", S::Completed, Some("done-ext"))
+        .await;
     done.plan = Plan::new(vec![Executor::External {
         client: ClientId::new(ENGINE).unwrap(),
     }])
     .unwrap();
     done.plan.current_mut().unwrap().remote_id = Some("done-ext".to_owned());
-    harness.repo.save_if_state(&done, S::Completed).await.unwrap();
+    harness
+        .repo
+        .save_if_state(&done, S::Completed)
+        .await
+        .unwrap();
 
     harness.service.remove(&done.id).await.unwrap();
     assert_eq!(harness.client.control_calls.count(), 0);
@@ -147,7 +153,9 @@ async fn removing_a_completed_external_download_leaves_its_files_alone() {
 #[tokio::test]
 async fn removing_a_completed_engine_download_cleans_staging_storage() {
     let harness = Harness::new();
-    let done = harness.insert("done-eng", S::Completed, Some("done-eng")).await;
+    let done = harness
+        .insert("done-eng", S::Completed, Some("done-eng"))
+        .await;
     harness.service.remove(&done.id).await.unwrap();
     assert_eq!(
         harness.client.control_calls.last().unwrap(),
@@ -620,7 +628,11 @@ async fn resolve_conflicts_transitions_failed_placement_and_stores_decisions() {
 
     let mut decisions = BTreeMap::new();
     decisions.insert("movie.mkv".to_owned(), ConflictResolution::Overwrite);
-    let updated = harness.service.resolve_conflicts(&id, decisions.clone()).await.unwrap();
+    let updated = harness
+        .service
+        .resolve_conflicts(&id, decisions.clone())
+        .await
+        .unwrap();
     assert_eq!(updated.state, S::Placing);
     assert_eq!(updated.plan.post().placement, StepStatus::Pending);
     assert_eq!(updated.plan.post().conflict_resolutions, decisions);
@@ -634,4 +646,24 @@ async fn resolve_conflicts_transitions_failed_placement_and_stores_decisions() {
         .await
         .unwrap_err();
     assert_eq!(err.class(), &ErrorClass::Invalid);
+}
+
+#[tokio::test]
+async fn persisted_youtube_retry_cannot_resolve_or_submit() -> Result<(), CoreError> {
+    let harness = Harness::new();
+    let mut stored = harness.insert("stream-only-retry", S::Failed, None).await;
+    stored.locator = crate::domain::locator::Locator::HostedFile {
+        url: crate::domain::locator::SensitiveUrl::new("https://www.youtube.com/embed/AbC012_-xyz"),
+    };
+    harness.repo.save_if_state(&stored, S::Failed).await?;
+    harness.service.retry(&stored.id).await?;
+    harness.supervisor.advance(&stored.id).await?;
+    let result = harness.get(&stored.id).await;
+    assert_eq!(result.state, S::Failed);
+    assert!(result.error.as_ref().is_some_and(
+        |e| e.class() == &ErrorClass::Permanent && e.message().contains("StreamOnlySource")
+    ));
+    assert_eq!(harness.resolver.resolve_calls.count(), 0);
+    assert_eq!(harness.client.submit_calls.count(), 0);
+    Ok(())
 }
