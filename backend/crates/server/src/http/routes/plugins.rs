@@ -633,6 +633,22 @@ mod stream_integration {
         }
         Ok(())
     }
+    async fn assert_official_embed(state: &AppState) -> Result<(), Box<dyn std::error::Error>> {
+        let (status, playback) = call(
+            state,
+            "POST",
+            "/api/sources/materialize",
+            json!({"video_id":"AbC012_-xyz"}),
+            true,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            playback["embed_url"],
+            "https://www.youtube.com/embed/AbC012_-xyz"
+        );
+        Ok(())
+    }
     async fn assert_legacy_materialize(state: &AppState) -> Result<(), Box<dyn std::error::Error>> {
         let legacy =
             json!({"materialize_id":"old-handle","refresh_handle":null,"egress_proxy_url":null});
@@ -751,19 +767,7 @@ mod stream_integration {
         let fresh =
             super::super::youtube::provider(&state).map_err(|error| error.message().to_owned())?;
         assert!(!Arc::ptr_eq(&old, &fresh));
-        let (status, playback) = call(
-            &state,
-            "POST",
-            "/api/sources/materialize",
-            json!({"video_id":"AbC012_-xyz"}),
-            true,
-        )
-        .await?;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            playback["embed_url"],
-            "https://www.youtube.com/embed/AbC012_-xyz"
-        );
+        assert_official_embed(&state).await?;
         assert_legacy_materialize(&state).await?;
         let (status, listed) =
             call(&state, "GET", "/api/plugin-instances", Value::Null, true).await?;
