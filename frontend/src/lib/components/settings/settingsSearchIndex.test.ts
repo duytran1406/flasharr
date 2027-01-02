@@ -114,7 +114,11 @@ describe('Settings quick-navigate search & Lucian #027 / #389 tabs', () => {
     expect(body).toContain('prowlarr.svg');
     expect(body).toContain('logo_fshare.png');
     expect(body).toContain('#9966CC');
-    expect(body).toContain('Stremio Addons');
+    expect(body).toContain('Stream sources');
+    expect(body).toContain('Web Stream');
+    expect(body).toContain('Nuvio');
+    expect(body).toContain('YouTube');
+    expect(body).toContain('Stream only');
   });
 
   it('renders DownloadTab with Lucian #228 spotlight deck and IntegrationsTab with #389 panels', () => {
