@@ -181,3 +181,16 @@ async fn host_fetch_rejects_local_credentials_and_non_https_targets() {
         );
     }
 }
+
+#[tokio::test]
+async fn commonjs_export_is_async_without_a_module_loader() -> Result<(), CoreError> {
+    let sandbox = QuickJsSandbox::default();
+    for script in [
+        "module.exports = {getStreams: async value => { await Promise.resolve(); return [value, typeof require]; }};",
+        "exports.getStreams = async value => { await Promise.resolve(); return [value, typeof require]; };",
+    ] {
+        let result = sandbox.execute(script, json!([7])).await?;
+        assert_eq!(result, json!([7, "undefined"]));
+    }
+    Ok(())
+}
