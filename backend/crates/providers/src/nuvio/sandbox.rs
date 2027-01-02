@@ -77,7 +77,7 @@ fn run(js: &str, args: &str, handle: tokio::runtime::Handle) -> Result<Value, Co
         ctx.eval::<(), _>(FETCH_SHIM).map_err(js_error)?;
         ctx.eval::<(), _>(js).map_err(js_error)?;
         let program =
-            format!("Promise.resolve(getStreams(...{args})).then(v => JSON.stringify(v))");
+            format!("Promise.resolve((typeof getStreams === 'function' ? getStreams : module.exports.getStreams)(...{args})).then(v => JSON.stringify(v))");
         let promise: Promise = ctx.eval(program).map_err(js_error)?;
         let result: String = loop {
             if Instant::now() >= deadline {
@@ -103,6 +103,8 @@ fn js_error(_: rquickjs::Error) -> CoreError {
 }
 
 const FETCH_SHIM: &str = r#"
+globalThis.module = {exports: {}};
+globalThis.exports = module.exports;
 (() => {
     const bridge = globalThis.__nuvio_fetch;
     delete globalThis.__nuvio_fetch;
@@ -131,6 +133,18 @@ mod tests {
             result,
             serde_json::json!({"n":5,"fs":"undefined","env":"undefined"})
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn commonjs_exports_supported() -> Result<(), CoreError> {
+        let result = QuickJsSandbox
+            .execute(
+                "module.exports = {getStreams: async (id) => [{url: id}]};",
+                serde_json::json!(["synthetic"]),
+            )
+            .await?;
+        assert_eq!(result, serde_json::json!([{ "url": "synthetic" }]));
         Ok(())
     }
 
