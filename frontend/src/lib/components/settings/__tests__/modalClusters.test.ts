@@ -281,8 +281,16 @@ describe('Sonarr / Radarr / HolyArrs Tile-Grid + Modal Architecture', () => {
           savedFolderSourceUrl: '',
         },
       });
-      expect(sources.body).toContain('Fshare catalog sources');
-      expect(sources.body).toContain('Prowlarr Multi-Indexer Bridge');
+      for (const title of [
+        'Prowlarr',
+        'Fshare',
+        'Stremio',
+        'Web Stream Sources',
+        'Nuvio',
+        'YouTube',
+      ]) {
+        expect(sources.body).toContain(title);
+      }
       expect(sources.body).toContain('6,178');
       expect(sources.body).not.toContain('id="prowlarr-key"');
       expect(sources.body).not.toContain('id="fshare-single-url"');
