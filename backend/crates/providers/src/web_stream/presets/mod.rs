@@ -19,7 +19,7 @@ pub fn map(
     episode: Option<u32>,
 ) -> Vec<(String, String)> {
     let mut streams = match preset {
-        "vidrock" => vidrock::map(body, season, episode),
+        "generic" | "vidrock" => vidrock::map(body, season, episode),
         "ophim" => ophim::map(body, season, episode),
         "kkphim" => kkphim::map(body, season, episode),
         "nguonc" => nguonc::map(body, season, episode),
@@ -120,6 +120,15 @@ fn servers(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn generic_configured_json_uses_explicit_streams() {
+        let body = json!({"streams":[{"url":"https://example.test/public.m3u8","label":"Public"}]});
+        assert_eq!(
+            map("generic", &body, None, None),
+            vec![("https://example.test/public.m3u8".into(), "Public".into())]
+        );
+    }
 
     #[test]
     fn unsupported_routes_and_schemas_are_empty() {
