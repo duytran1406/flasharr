@@ -717,6 +717,15 @@ mod stream_integration {
         let (status, updated) = call(&state, "PUT", &path, update, true).await?;
         assert_eq!(status, StatusCode::OK);
         assert!(!updated.to_string().contains("synthetic-key"));
+        assert_eq!(
+            config
+                .secrets
+                .get(id, "api_key")
+                .await?
+                .ok_or("missing rotated key")?
+                .expose(),
+            "synthetic-key-two"
+        );
         let fresh =
             super::super::youtube::provider(&state).map_err(|error| error.message().to_owned())?;
         assert!(!Arc::ptr_eq(&old, &fresh));

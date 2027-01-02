@@ -68,7 +68,8 @@ impl PluginFactory for Factory {
     fn build(&self, config: &InstanceConfig) -> Result<PluginInstance, CoreError> {
         if self.0 == "youtube" {
             let key = config.secret("api_key")?.expose();
-            if key.trim().is_empty() || key.len() > 4096 || key.chars().any(char::is_control) {
+            if key.is_empty() || key.len() > 512 || key.bytes().any(|byte| !byte.is_ascii_graphic())
+            {
                 return Err(CoreError::invalid("Invalid YouTube API key."));
             }
             let provider: Arc<dyn YouTubeProvider> =
