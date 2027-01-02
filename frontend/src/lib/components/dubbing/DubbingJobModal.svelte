@@ -83,8 +83,7 @@
   import DubbingDegradationsPills from './DubbingDegradationsPills.svelte';
   import LucianApprovalCard from './lucian/LucianApprovalCard.svelte';
   import LucianMacroProgressStrip from './lucian/LucianMacroProgressStrip.svelte';
-  import LucianPipelineSteps, {
-    type LucianPipelineStep,
+  import LucianPipelineSteps, { type LucianPipelineStep ,
   } from './lucian/LucianPipelineSteps.svelte';
   import LucianVoiceLoaderBanner from './lucian/LucianVoiceLoaderBanner.svelte';
 
@@ -248,7 +247,8 @@
 
   const archivedViSrtPath = $derived.by(() => {
     const raw = (activeDetail as Record<string, unknown> | null)?.artifacts as
-      Record<string, unknown> | undefined;
+       Record<string, unknown>
+      | undefined;
     const p = raw?.archived_vi_srt;
     return typeof p === 'string' && p.trim() ? p.trim() : null;
   });
@@ -274,8 +274,7 @@
       if (err instanceof Error && err.message.includes('not available')) {
         archivedSrtUnavailable = true;
       }
-      toasts.error(
-        formatDubbingApiError(err, 'Archived VI SRT is not available yet for this job.'),
+      toasts.error(formatDubbingApiError(err, 'Archived VI SRT is not available yet for this job.'),
       );
     } finally {
       downloadingArchivedSrt = false;
@@ -288,9 +287,7 @@
     try {
       const res = await fetchDubbingTitleSubtitles(jobScopeKey, { lang: 'vi' });
       const match = (res.subtitles ?? []).find(
-        (item) =>
-          item.job_id === activeJobId ||
-          (archivedViSrtPath && item.file_path === archivedViSrtPath),
+        (item) => item.job_id === activeJobId || (archivedViSrtPath && item.file_path === archivedViSrtPath),
       );
       if (!match) {
         toasts.info('No archived VI subtitle entry was found for this job yet.');
@@ -576,11 +573,7 @@
     return elapsedLabel;
   });
   const speakerMatcherSummary = $derived.by(() => {
-    if (
-      characterMatcher &&
-      typeof characterMatcher.encoder_used === 'string' &&
-      characterMatcher.encoder_used
-    ) {
+    if (characterMatcher && typeof characterMatcher.encoder_used === 'string' && characterMatcher.encoder_used) {
       const resolved =
         typeof characterMatcher.resolved_total === 'number' ? characterMatcher.resolved_total : 0;
       return `${characterMatcher.encoder_used} (+${resolved})`;
@@ -591,19 +584,12 @@
     return '—';
   });
   const introOutroBadge = $derived(
-    formatIntroOutroBadge(
-      activeDetail?.intro_outro ??
-        activeDetail?.stage_summary?.intro_outro ??
-        activeJob?.intro_outro,
+    formatIntroOutroBadge(activeDetail?.intro_outro ?? activeDetail?.stage_summary?.intro_outro ?? activeJob?.intro_outro,
     ),
   );
   const v6TelemetryBadges = $derived(extractV6TelemetryBadges(activeDetail?.stage_summary));
   const sourcePath = $derived(
-    activeDetail?.source_path ??
-      activeDetail?.canonical_path ??
-      activeJob?.source_path ??
-      activeJob?.canonical_path ??
-      '—',
+    activeDetail?.source_path ?? activeDetail?.canonical_path ?? activeJob?.source_path ?? activeJob?.canonical_path ?? '—',
   );
   const outputVideo = $derived(
     activeDetail?.output_video ?? activeDetail?.stage_summary?.output_video ?? null,
@@ -613,8 +599,7 @@
   );
 
   const restartOptions = $derived(
-    buildRestartStepOptions(
-      activeDetail?.resumable_from_step ?? activeJob?.resumable_from_step ?? null,
+    buildRestartStepOptions(activeDetail?.resumable_from_step ?? activeJob?.resumable_from_step ?? null,
     ),
   );
 
@@ -1164,7 +1149,12 @@
         {#if activeStatus === 'needs_studio_review'}
           {@const studioHref = dubarrStudioUrl(dubbingStore.dubbingPublicUrl, activeJobId)}
           {#if studioHref}
-            <a class="jm-studio-link" href={studioHref} target="_blank" rel="noopener noreferrer">
+            <a
+              class="jm-studio-link"
+              href={studioHref}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               <ExternalLink size={13} aria-hidden="true" />
               Open in Dubarr Studio
             </a>
@@ -1178,12 +1168,7 @@
   {/snippet}
 
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    class="jm-shell"
-    role="region"
-    aria-label="Job status and controls"
-    onkeydown={handleKeydown}
-  >
+  <div class="jm-shell" role="region" aria-label="Job status and controls" onkeydown={handleKeydown}>
     {#if jobs.length > 1}
       <div class="jm-ep-switcher">
         <span class="jm-ep-label">Episode ({safeSelectedIndex + 1}/{jobs.length})</span>
@@ -1218,9 +1203,7 @@
         isDone={macroProgress.isDone}
         isMoving={macroProgress.isMoving}
         mode={macroMode}
-        headline={activeLive?.message ??
-          activeDetail?.stage_message ??
-          formatStageLabel(activeStatus)}
+        headline={activeLive?.message ?? activeDetail?.stage_message ?? formatStageLabel(activeStatus)}
       />
 
       <!-- 2-Pane Split: Unified #454 + #453 Tree (left ~60%) + Sticky Inspector (right ~40%) -->
@@ -1285,8 +1268,7 @@
             <LucianApprovalCard
               mode="approval"
               title={normalizedGate?.title ?? `Action required: ${formatStageLabel(activeStatus)}`}
-              subtitle={normalizedGate?.cause ||
-                'Review speaker fallback options before TTS synthesis begins.'}
+              subtitle={normalizedGate?.cause || 'Review speaker fallback options before TTS synthesis begins.'}
               detail={approvalDetailText}
               status={gateActionState}
               busy={gateActionBusy}
@@ -1299,9 +1281,7 @@
                 : activeJobId
                   ? 'Review Cues (A/B)'
                   : undefined}
-              rememberLabel={jobs.length > 1 && batchId
-                ? 'Apply to all queued episodes'
-                : undefined}
+              rememberLabel={jobs.length > 1 && batchId ? 'Apply to all queued episodes' : undefined}
               bind:remember={gateRemember}
               voiceOptions={fallbackVoiceOptions}
               bind:selectedVoiceId={selectedFallbackVoiceId}
@@ -1316,8 +1296,7 @@
                 <strong>Job Paused</strong>
               </div>
               <p class="jm-readonly-gate-sub">
-                Cooperatively held without discarding checkpoints or TTS cache. Resume whenever you
-                are ready.
+                Cooperatively held without discarding checkpoints or TTS cache. Resume whenever you are ready.
               </p>
               {#if !readOnly && activeJobId}
                 <div class="jm-paused-actions">
@@ -1337,10 +1316,8 @@
           {:else if !readOnly && showRecoveryCard}
             <LucianApprovalCard
               mode="recovery"
-              title={normalizedGate?.title ??
-                `Recovery required: ${formatStageLabel(activeStatus)}`}
-              subtitle={normalizedGate?.cause ||
-                `Job stopped at ${macroProgress.failedStepLabel ?? formatStageLabel(activeStatus)}.`}
+              title={normalizedGate?.title ?? `Recovery required: ${formatStageLabel(activeStatus)}`}
+              subtitle={normalizedGate?.cause || `Job stopped at ${macroProgress.failedStepLabel ?? formatStageLabel(activeStatus)}.`}
               detail={activeError ?? ''}
               status={gateActionState}
               busy={gateActionBusy || actionBusy}
@@ -1409,9 +1386,7 @@
             <div class="jm-stat">
               <span class="jm-stat-label">Cues / UNKNOWN</span>
               <span class="jm-stat-val mono">
-                {qcReport?.total_cues ?? activeDetail?.cue_count ?? 0} / {qcReport?.unknown_count ??
-                  activeDetail?.unknown_count ??
-                  0}
+                {qcReport?.total_cues ?? activeDetail?.cue_count ?? 0} / {qcReport?.unknown_count ?? activeDetail?.unknown_count ?? 0}
               </span>
             </div>
             <div class="jm-stat">
@@ -1497,21 +1472,11 @@
                   </Button>
                 {/if}
                 <!-- eslint-disable svelte/no-navigation-without-resolve -->
-                <a
-                  class="cui-button"
-                  data-variant="ghost"
-                  href={exportVttUrl(activeJobId)}
-                  download
-                >
+                <a class="cui-button" data-variant="ghost" href={exportVttUrl(activeJobId)} download>
                   <Download size={13} aria-hidden="true" />
                   Download .vtt
                 </a>
-                <a
-                  class="cui-button"
-                  data-variant="ghost"
-                  href={exportSrtUrl(activeJobId)}
-                  download
-                >
+                <a class="cui-button" data-variant="ghost" href={exportSrtUrl(activeJobId)} download>
                   <Download size={13} aria-hidden="true" />
                   Download .srt
                 </a>

@@ -7,6 +7,8 @@
  * - Never embeds `DUBBING_API_KEY` or `?token=` in any request or media URL.
  */
 
+
+
 import type { DubbingJobRecord } from './endpoints';
 
 import { del, delWithBody, get, patch, post, put } from '$lib/api/client';
@@ -483,10 +485,7 @@ export interface DubbingOptionsOverride {
   orig_vocal_duck_db?: number | null;
   style_genre?: string | null;
   honorific_hint?: string | null;
-  pre_cast_assignments?: Record<
-    string,
-    string | { voice_id: string; provider?: string; lock?: boolean }
-  > | null;
+  pre_cast_assignments?: Record<string, string | { voice_id: string; provider?: string; lock?: boolean }> | null;
   unknown_fallback_strategy?: UnknownFallbackStrategy | string | null;
   publish_mode?: 'auto' | 'remux_mkv' | 'sidecar_mka' | string | null;
   export_vi_srt?: boolean | null;
@@ -1578,7 +1577,14 @@ export function classifyBatchPhase(
   }
   if (
     all.some((s) =>
-      ['synthesizing', 'qc_retake', 'mixing', 'qc', 'publishing', 'running'].includes(s),
+      [
+        'synthesizing',
+        'qc_retake',
+        'mixing',
+        'qc',
+        'publishing',
+        'running'
+      ].includes(s),
     )
   ) {
     return 'running';
@@ -1665,7 +1671,13 @@ export function resumeDubbingBatch(batchId: string): Promise<Record<string, unkn
 }
 
 export type DubbingBulkQueueAction =
-  'pause' | 'resume' | 'approve_recommended' | 'retry' | 'cancel' | 'delete' | 'clean_completed';
+   'pause'
+  | 'resume'
+  | 'approve_recommended'
+  | 'retry'
+  | 'cancel'
+  | 'delete'
+  | 'clean_completed';
 
 export interface DubbingBulkQueueRequest {
   action: DubbingBulkQueueAction;

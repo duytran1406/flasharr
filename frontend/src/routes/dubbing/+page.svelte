@@ -56,7 +56,10 @@
   import DubbingStickyTelemetryBar from '$lib/components/dubbing/DubbingStickyTelemetryBar.svelte';
   import DubbingTelemetryStrip from '$lib/components/dubbing/DubbingTelemetryStrip.svelte';
   import DubbingVoicesBiblePanel from '$lib/components/dubbing/DubbingVoicesBiblePanel.svelte';
-  import { LucianDetailDrawer, type LucianDetailItem } from '$lib/components/dubbing/lucian';
+  import {
+    LucianDetailDrawer,
+    type LucianDetailItem
+  } from '$lib/components/dubbing/lucian';
   import DubbingSettingsCard from '$lib/components/settings/DubbingSettingsCard.svelte';
   import { capabilities } from '$lib/stores/capabilities.svelte';
   import { authStore } from '$lib/stores/auth.svelte';
@@ -102,8 +105,7 @@
     else if (!from) deepLinkFrom = null;
   }
 
-  type BusyActionKind =
-    'approve' | 'pause' | 'resume' | 'retry' | 'reconcile' | 'cancel' | 'delete';
+  type BusyActionKind = 'approve' | 'pause' | 'resume' | 'retry' | 'reconcile' | 'cancel' | 'delete';
   let busyIds = new SvelteSet<string>();
   let busyActions = new SvelteMap<string, BusyActionKind>();
   let bulkBusy = $state(false);
@@ -125,12 +127,11 @@
     return { label: 'Reconnecting', tone: 'warning' as const };
   });
 
-  const liveSseState = $derived.by<'connected' | 'disconnected' | 'reconnecting' | 'unknown'>(
-    () => {
-      if (!configured || dubbingStore.healthError) return 'disconnected';
-      if (dubbingStore.connectionState !== 'unknown') return dubbingStore.connectionState;
-      return $isRealtimeConnected ? 'connected' : 'reconnecting';
-    },
+  const liveSseState = $derived.by<'connected' | 'disconnected' | 'reconnecting' | 'unknown'>(() => {
+    if (!configured || dubbingStore.healthError) return 'disconnected';
+    if (dubbingStore.connectionState !== 'unknown') return dubbingStore.connectionState;
+    return $isRealtimeConnected ? 'connected' : 'reconnecting';
+  },
   );
 
   const lastSyncedLabel = $derived.by(() => {
@@ -295,11 +296,7 @@
       acknowledge_recheck: true,
     };
     const label = req.strategy === 'keep_original' ? 'Keep Original' : 'Recommended Fallback';
-    void runAction(
-      jobId,
-      'approve',
-      () => approveJob(jobId, req),
-      `Job ${jobId} approved (${label}).`,
+    void runAction(jobId, 'approve', () => approveJob(jobId, req), `Job ${jobId} approved (${label}).`,
     );
   }
 
@@ -346,11 +343,7 @@
   }
 
   function handleResumeBatch(batchId: string) {
-    void runAction(
-      batchId,
-      'resume',
-      () => resumeDubbingBatch(batchId),
-      `Batch ${batchId} resumed.`,
+    void runAction(batchId, 'resume', () => resumeDubbingBatch(batchId), `Batch ${batchId} resumed.`,
     );
   }
 
@@ -434,11 +427,7 @@
   }
 
   function handleCancelBatch(batchId: string) {
-    void runAction(
-      batchId,
-      'cancel',
-      () => cancelDubbingBatch(batchId),
-      `Batch ${batchId} cancelled.`,
+    void runAction(batchId, 'cancel', () => cancelDubbingBatch(batchId), `Batch ${batchId} cancelled.`,
     );
   }
 
@@ -529,11 +518,7 @@
         </Button>
       {/if}
       {#if !viewerMode && activeSection !== 'settings'}
-        <Button
-          variant="ghost"
-          size="sm"
-          onclick={() => (showConnectionCard = !showConnectionCard)}
-        >
+        <Button variant="ghost" size="sm" onclick={() => (showConnectionCard = !showConnectionCard)}>
           <Settings2 size={14} aria-hidden="true" />
           {showConnectionCard ? 'Hide connection' : 'Connection'}
         </Button>
@@ -562,6 +547,7 @@
     role="tabpanel"
     aria-labelledby={`dubbing-tab-${activeSection}`}
   >
+
     {#if dubbingStore.healthError}
       <p class="dp-callout dp-callout--danger" role="alert">{dubbingStore.healthError}</p>
     {/if}
@@ -574,8 +560,8 @@
             {#if viewerMode}
               Dubarr integration is not enabled on this server.
             {:else}
-              Connect your Dubarr server URL and API key in Settings → Integrations, then return
-              here to monitor, configure runtime providers, and control every dubbing job.
+              Connect your Dubarr server URL and API key in Settings → Integrations, then return here to
+              monitor, configure runtime providers, and control every dubbing job.
             {/if}
           </p>
         </div>
@@ -659,30 +645,18 @@
 
                     <div class="dp-drawer-phases" aria-label="8-segment phase progress">
                       {#each chunks as ch (ch.code)}
-                        <span
-                          class="dp-drawer-chip"
-                          data-state={ch.state}
-                          title={`${ch.label}: ${ch.state}`}
-                        >
+                        <span class="dp-drawer-chip" data-state={ch.state} title={`${ch.label}: ${ch.state}`}>
                           {ch.code}
                         </span>
                       {/each}
                     </div>
 
                     <div class="dp-drawer-actions">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onclick={() => openInCueStudio(job.jobId)}
-                      >
+                      <Button variant="primary" size="sm" onclick={() => openInCueStudio(job.jobId)}>
                         <AudioWaveform size={13} aria-hidden="true" /> Open in Cue Studio
                       </Button>
                       {#if !viewerMode && job.actions.canApprove}
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onclick={() => handleApproveJob(job.jobId)}
-                        >
+                        <Button variant="secondary" size="sm" onclick={() => handleApproveJob(job.jobId)}>
                           <Sparkles size={13} aria-hidden="true" /> Approve
                         </Button>
                       {/if}
@@ -691,11 +665,7 @@
                           <Pause size={13} aria-hidden="true" /> Pause
                         </Button>
                       {:else if !viewerMode && job.actions.canResume}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onclick={() => handleResumeJob(job.jobId)}
-                        >
+                        <Button variant="ghost" size="sm" onclick={() => handleResumeJob(job.jobId)}>
                           <Play size={13} aria-hidden="true" /> Resume
                         </Button>
                       {/if}
@@ -705,20 +675,12 @@
                         </Button>
                       {/if}
                       {#if !viewerMode && job.actions.canCancel}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onclick={() => handleCancelJob(job.jobId)}
-                        >
+                        <Button variant="ghost" size="sm" onclick={() => handleCancelJob(job.jobId)}>
                           <XCircle size={13} aria-hidden="true" /> Cancel
                         </Button>
                       {/if}
                       {#if !viewerMode && job.actions.canDelete}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onclick={() => handleDeleteJob(job.jobId)}
-                        >
+                        <Button variant="ghost" size="sm" onclick={() => handleDeleteJob(job.jobId)}>
                           <Trash2 size={13} aria-hidden="true" /> Delete
                         </Button>
                       {/if}
@@ -733,7 +695,7 @@
                           {#each logs.slice(-8) as entry, idx (idx)}
                             <li>
                               <span class="mono dp-log-step">{entry.stage ?? 'log'}</span>
-                              <span>{entry.message ?? '—'}</span>
+                              <span>{entry.message  ?? '—'}</span>
                             </li>
                           {/each}
                         </ul>
@@ -773,17 +735,10 @@
           <div class="dp-section-head">
             <div>
               <h2>Dubarr connection &amp; runtime</h2>
-              <p class="dp-sub">
-                Configure the Dubarr server URL, API credentials, voice providers, and pipeline
-                defaults.
-              </p>
+              <p class="dp-sub">Configure the Dubarr server URL, API credentials, voice providers, and pipeline defaults.</p>
             </div>
             {#if !viewerMode}
-              <Button
-                variant="secondary"
-                size="sm"
-                onclick={() => (dubbingStore.runtimeSettingsOpen = true)}
-              >
+              <Button variant="secondary" size="sm" onclick={() => (dubbingStore.runtimeSettingsOpen = true)}>
                 <SlidersHorizontal size={14} aria-hidden="true" /> Runtime settings
               </Button>
             {/if}
