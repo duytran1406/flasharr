@@ -273,7 +273,8 @@
           origWs.on('interaction', () => {
             if (!syncPlayhead || syncGuard || !origWs || !dubWs) return;
             syncGuard = true;
-            const ratio = origWs.getDuration() > 0 ? origWs.getCurrentTime() / origWs.getDuration() : 0;
+            const ratio =
+              origWs.getDuration() > 0 ? origWs.getCurrentTime() / origWs.getDuration() : 0;
             if (dubWs.getDuration() > 0) dubWs.setTime(ratio * dubWs.getDuration());
             syncGuard = false;
           });
@@ -311,7 +312,8 @@
           dubWs.on('interaction', () => {
             if (!syncPlayhead || syncGuard || !origWs || !dubWs) return;
             syncGuard = true;
-            const ratio = dubWs.getDuration() > 0 ? dubWs.getCurrentTime() / dubWs.getDuration() : 0;
+            const ratio =
+              dubWs.getDuration() > 0 ? dubWs.getCurrentTime() / dubWs.getDuration() : 0;
             if (origWs.getDuration() > 0) origWs.setTime(ratio * origWs.getDuration());
             syncGuard = false;
           });
@@ -476,7 +478,6 @@
       <div class="dcs-job-picker">
         <LucianSelect
           ariaLabel="Select episode for Cue Studio"
-          placeholder="Select episode…"
           compact
           options={jobOptions}
           value={selectedJobId}
@@ -507,8 +508,8 @@
       <div class="dcs-list-head">
         <LucianPillTabs
           ariaLabel="Filter cues"
-          items={filterTabItems}
-          value={filterTab}
+          tabs={filterTabItems}
+          active={filterTab}
           onchange={(v) => (filterTab = v === 'exceptions' ? 'exceptions' : 'all')}
         />
       </div>
@@ -574,7 +575,9 @@
                     </button>
                   {/if}
                 </div>
-                <p class="dcs-cue-snippet">{(draftText[cue.cue_id] ?? cueTextValue(cue)) || cue.source_text || '—'}</p>
+                <p class="dcs-cue-snippet">
+                  {(draftText[cue.cue_id] ?? cueTextValue(cue)) || cue.source_text || '—'}
+                </p>
               </div>
             </li>
           {/each}
@@ -596,7 +599,9 @@
         <div class="dcs-editor-head">
           <div class="dcs-editor-meta">
             <span class="mono dcs-active-id">Cue #{activeCue.cue_id}</span>
-            <span class="mono dcs-active-range">{formatMsRange(activeCue.start_ms, activeCue.end_ms)}</span>
+            <span class="mono dcs-active-range"
+              >{formatMsRange(activeCue.start_ms, activeCue.end_ms)}</span
+            >
             <Badge tone={isActionableReviewCue(activeCue) ? 'warning' : 'info'} size="xs" mono>
               {activeCue.speaker_cluster || 'UNKNOWN'}
             </Badge>
@@ -700,8 +705,7 @@
                   ...draftText,
                   [activeCue.cue_id]: (e.currentTarget as HTMLTextAreaElement).value,
                 };
-              }}
-            ></textarea>
+              }}></textarea>
           </label>
         </div>
 
@@ -852,7 +856,9 @@
     background: color-mix(in srgb, var(--cui-surface-2) 70%, transparent);
     cursor: pointer;
     clip-path: var(--cui-chamfer-xs);
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease;
   }
 
   .dcs-cue-row:hover {

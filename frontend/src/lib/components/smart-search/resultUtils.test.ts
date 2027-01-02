@@ -55,9 +55,7 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
         },
       }),
     );
-    expect(
-      episodeReleaseRow(1, { episode_number: 1 }, [rejected], false).missing,
-    ).toBe(true);
+    expect(episodeReleaseRow(1, { episode_number: 1 }, [rejected], false).missing).toBe(true);
   });
 
   it('never renders TV seasons or unknown fill rate during movie searches', () => {
@@ -292,20 +290,28 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
         }),
         makeRow({ id: '3', name: 'TorrentA.2014.1080p.mkv', sources: ['p-prowlarr'] }),
         makeRow({ id: '4', name: 'TorrentB.2014.720p.mkv', sources: ['p-yts'] }),
+        makeRow({
+          id: '5',
+          name: 'Public.Stream.1080p',
+          delivery_kind: 'hls_stream',
+          sources: ['web-stream'],
+        }),
       ],
       labels,
     );
 
-    expect(grouped.total_found).toBe(4);
+    expect(grouped.total_found).toBe(5);
     expect(grouped.sources).toEqual({
       fshare: 1,
       debrid: 1,
       torrent: 2,
+      stream: 1,
     });
     expect(sourceTabs).toEqual([
       ['all', 'All'],
       ['torrent', 'Torrent'],
       ['debrid', 'Debrid'],
+      ['stream', 'Stream'],
       ['fshare', 'Fshare'],
     ]);
 
@@ -313,6 +319,7 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     expect(files.filter((f) => matchesSourceFilter(f, 'fshare'))).toHaveLength(1);
     expect(files.filter((f) => matchesSourceFilter(f, 'debrid'))).toHaveLength(1);
     expect(files.filter((f) => matchesSourceFilter(f, 'torrent'))).toHaveLength(2);
+    expect(files.filter((f) => matchesSourceFilter(f, 'stream'))).toHaveLength(1);
   });
 
   it('enriches multi-line Stremio Debrid streams with clean filenames, RD+/TB+ badges, and extracted telemetry', () => {
@@ -635,7 +642,9 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     const dubbed = seasonReleaseView(season, 'debrid', ['VIE.DUB']);
     expect(dubbed.packages[0].packFiles).toHaveLength(2);
     expect(dubbed.episodes).toEqual([]);
-    expect(seasonReleaseView(season, 'debrid', ['VIE.SUB']).episodes[0]?.releases[0]?.file_idx).toBe(0);
+    expect(
+      seasonReleaseView(season, 'debrid', ['VIE.SUB']).episodes[0]?.releases[0]?.file_idx,
+    ).toBe(0);
 
     const cov = seasonCoverage(season, 'all', new Set(['S01E03']));
     expect(cov.covered).toBe(2);
@@ -748,7 +757,6 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
   });
 });
 
-
 it('sorts known sizes and seeders before unknown values without mutating the ranked candidates', () => {
   const rows = [
     { name: 'Unknown', size: 0, inspection_score: 40 },
@@ -770,9 +778,16 @@ it('filters episode and pack release options by tag and source without narrowing
   const fshareSub = { name: 'Episode.Phụ đề', result_source: 'fshare' };
   const file = { name: 'Episode 4', path: 'Episode 4', size_bytes: 42, episodes: [4], file_id: 7 };
   const season = {
-    season: 1, episode_numbers: [1, 2, 3, 4],
-    packages: [{ result: { ...dubbed, size: 100 }, coveredEpisodes: [4],
-      episodeFiles: { 4: { ...sub, size: 42, file_idx: 7, download_ref: 'pack' } }, packFiles: [file] }],
+    season: 1,
+    episode_numbers: [1, 2, 3, 4],
+    packages: [
+      {
+        result: { ...dubbed, size: 100 },
+        coveredEpisodes: [4],
+        episodeFiles: { 4: { ...sub, size: 42, file_idx: 7, download_ref: 'pack' } },
+        packFiles: [file],
+      },
+    ],
     episodes_grouped: [
       { episode_number: 1, files: [fshareSub, dubbed] },
       { episode_number: 2, files: [] },
@@ -786,9 +801,13 @@ it('filters episode and pack release options by tag and source without narrowing
   expect(subtitleView.packages).toEqual([]);
   expect(subtitleView.episodes.map(({ ep }) => ep.episode_number)).toEqual([3, 4]);
   expect(subtitleView.episodes[1]?.releases).toMatchObject([{ file_idx: 7, download_ref: 'pack' }]);
-  expect(seasonReleaseView(season, 'fshare', ['VIE.SUB']).episodes.map(({ ep }) => ep.episode_number)).toEqual([1]);
+  expect(
+    seasonReleaseView(season, 'fshare', ['VIE.SUB']).episodes.map(({ ep }) => ep.episode_number),
+  ).toEqual([1]);
   expect(seasonReleaseView(season, 'all', ['VIE.DUB']).packages[0]).toMatchObject({
-    packageSelection: true, packFiles: [file], coveredEpisodes: [4],
+    packageSelection: true,
+    packFiles: [file],
+    coveredEpisodes: [4],
   });
   expect(seasonReleaseView(season, 'all', ['VIE.DUB'], 'recommended', 1).packages).toEqual([]);
   expect(seasonCoverage(subtitleView.season).missing).toBe(1);
@@ -803,12 +822,24 @@ it('matches every selected tag without treating generic subs or VIE.SUB as a dub
 });
 
 it('sorts by profile verdict score, including zero and rejected scores, not inspection score', () => {
-  const verdict = { accepted: true, total_score: 0, quality_rung: null, source_tier: 'torrent', matched_traits: [], rejection_reasons: [] };
+  const verdict = {
+    accepted: true,
+    total_score: 0,
+    quality_rung: null,
+    source_tier: 'torrent',
+    matched_traits: [],
+    rejection_reasons: [],
+  };
   const rows: RawSearchResult[] = [
     { name: 'No verdict', inspection_score: 100 },
     { name: 'Zero', verdict },
     { name: 'Rejected', verdict: { ...verdict, accepted: false, total_score: -20 } },
     { name: 'Higher', verdict: { ...verdict, total_score: 40 } },
   ];
-  expect(rankReleases(rows, 'profile').map(({ name }) => name)).toEqual(['Higher', 'Zero', 'Rejected', 'No verdict']);
+  expect(rankReleases(rows, 'profile').map(({ name }) => name)).toEqual([
+    'Higher',
+    'Zero',
+    'Rejected',
+    'No verdict',
+  ]);
 });

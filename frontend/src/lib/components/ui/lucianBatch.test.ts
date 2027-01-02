@@ -89,6 +89,7 @@ describe('Lucian UX/UI 8-element batch', () => {
           summary: { ok: 6, warn: 0, fail: 0 },
           seeding: [],
           checks: [],
+          telemetry: [],
         },
         instances: [
           mkInst('fs-1', 'fshare'),

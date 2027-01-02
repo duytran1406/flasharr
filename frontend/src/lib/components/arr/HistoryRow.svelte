@@ -50,7 +50,7 @@
   const statusColor = $derived.by(() => {
     if (isFailed) return 'var(--cui-danger)';
     if (eventMeta.bucket === 'imported') return 'var(--cui-success)';
-    if (eventMeta.bucket === 'upgraded') return 'var(--cui-accent)';
+    if (eventMeta.icon === 'upgrade') return 'var(--cui-accent)';
     return 'var(--cui-primary)';
   });
 

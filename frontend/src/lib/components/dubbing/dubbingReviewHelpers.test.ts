@@ -21,6 +21,9 @@ describe('dubbingReviewHelpers', () => {
     source: 'tmdb',
     cast: [
       {
+        profile_path: null,
+        character_image: null,
+        gender: null,
         person_id: 287,
         name: 'Brad Pitt',
         character: 'Tyler Durden',
@@ -32,6 +35,9 @@ describe('dubbingReviewHelpers', () => {
         source: 'tmdb',
       },
       {
+        profile_path: null,
+        character_image: null,
+        gender: null,
         person_id: 819,
         name: 'Edward Norton',
         character: 'The Narrator',
@@ -45,6 +51,9 @@ describe('dubbingReviewHelpers', () => {
     ],
     guest_stars: [
       {
+        profile_path: null,
+        character_image: null,
+        gender: null,
         person_id: 1283,
         name: 'Helena Bonham Carter',
         character: 'Marla Singer',
@@ -94,9 +103,12 @@ describe('dubbingReviewHelpers', () => {
 
   it('matches speaker hints against cast catalog and ignores placeholders', () => {
     const catalog = buildCastCatalog(credits, roster);
-    expect(matchSpeakerToCast({ speaker_id: 'SPEAKER_00' }, { character: 'Unknown' }, catalog)).toBeNull();
     expect(
-      matchSpeakerToCast({ speaker_id: 'SPEAKER_00' }, { character: 'Tyler Durden' }, catalog)?.actorName,
+      matchSpeakerToCast({ speaker_id: 'SPEAKER_00' }, { character: 'Unknown' }, catalog),
+    ).toBeNull();
+    expect(
+      matchSpeakerToCast({ speaker_id: 'SPEAKER_00' }, { character: 'Tyler Durden' }, catalog)
+        ?.actorName,
     ).toBe('Brad Pitt');
     expect(
       matchSpeakerToCast({ speaker_id: 'SPEAKER_01', character_id: 'dubarr_bob' }, null, catalog)
@@ -117,7 +129,7 @@ describe('dubbingReviewHelpers', () => {
     expect(notices[0].title).toBe('Voice separation needs a quick check');
     expect(notices[0].summary).not.toMatch(/Held for recheck: Held for auto recheck/i);
     expect(notices[0].action).toContain('Original clips');
-    expect(notices[0].technicalDetail).toContain("needs_review");
+    expect(notices[0].technicalDetail).toContain('needs_review');
   });
 
   it('returns concise notices for 503 subtitle timeout and non-VI/EN subtitle fallback', () => {
@@ -148,7 +160,9 @@ describe('dubbingReviewHelpers', () => {
     expect(isCueSingingLocked({ playbackPolicy: 'keep_original' })).toBe(true);
     expect(isCueSingingLocked({ characterName: 'SINGING' })).toBe(true);
     expect(isCueSingingLocked({ text: '♪ Happy birthday ♪' })).toBe(true);
-    expect(isCueSingingLocked({ playbackPolicy: 'dub', characterName: 'Bandit', text: 'Hello' })).toBe(false);
+    expect(
+      isCueSingingLocked({ playbackPolicy: 'dub', characterName: 'Bandit', text: 'Hello' }),
+    ).toBe(false);
 
     expect(formatSingingLockText('La la la')).toBe('♪ La la la ♪');
     expect(formatSingingLockText('♪ La la la ♪')).toBe('♪ La la la ♪');

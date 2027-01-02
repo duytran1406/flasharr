@@ -30,7 +30,7 @@ export function jobStatusSubline(job: NormalizedQueueJob): string | null {
   if (job.failedAtStep) {
     return `Failed at ${formatStageLabel(job.failedAtStep)}`;
   }
-  if (job.resumableFromStep && job.statusGroup === 'stopped') {
+  if (job.resumableFromStep && ['failed', 'paused_action'].includes(job.statusGroup)) {
     return `Resume: ${formatStageLabel(job.resumableFromStep)}`;
   }
   if (job.checkpoints.length > 0 && job.statusGroup !== 'completed') {
