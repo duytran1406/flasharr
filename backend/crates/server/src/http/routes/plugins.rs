@@ -644,6 +644,28 @@ mod stream_integration {
         Ok(())
     }
     #[tokio::test]
+    async fn official_routes_require_auth_in_real_router() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let state = AppState::new(Arc::new(crate::http::auth_layer::RejectAllSessions), vec![]);
+        for (method, path, body) in [
+            ("GET", "/api/youtube/search?q=example", Value::Null),
+            ("GET", "/api/youtube/video/AbC012_-xyz", Value::Null),
+            ("GET", "/api/youtube/transcript/AbC012_-xyz", Value::Null),
+            ("POST", "/api/youtube/test", json!({})),
+            (
+                "POST",
+                "/api/sources/materialize",
+                json!({"video_id":"AbC012_-xyz"}),
+            ),
+        ] {
+            assert_eq!(
+                call(&state, method, path, body, false).await?.0,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        Ok(())
+    }
+    #[tokio::test]
     async fn invalid_source_settings_never_persist() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let config = Arc::new(
