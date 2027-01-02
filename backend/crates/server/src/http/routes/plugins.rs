@@ -710,13 +710,15 @@ mod stream_integration {
                 .expose(),
             "synthetic-key-one"
         );
-        let old = super::super::youtube::provider(&state)?;
+        let old =
+            super::super::youtube::provider(&state).map_err(|error| error.message().to_owned())?;
         let path = format!("/api/plugin-instances/{id}");
         let update = json!({"name":"Rotated","enabled":true,"settings":{},"secrets":{"api_key":"synthetic-key-two"}});
         let (status, updated) = call(&state, "PUT", &path, update, true).await?;
         assert_eq!(status, StatusCode::OK);
         assert!(!updated.to_string().contains("synthetic-key"));
-        let fresh = super::super::youtube::provider(&state)?;
+        let fresh =
+            super::super::youtube::provider(&state).map_err(|error| error.message().to_owned())?;
         assert!(!Arc::ptr_eq(&old, &fresh));
         let (status, playback) = call(
             &state,
