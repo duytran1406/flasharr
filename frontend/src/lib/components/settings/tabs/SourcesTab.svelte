@@ -2,6 +2,9 @@
 <!-- Lucian UX/UI Prompt #244 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#244 -->
 <script lang="ts">
   import {
+    Globe,
+    Blocks,
+    Youtube,
     CircleAlert,
     CircleCheck,
     FileUp,
@@ -506,7 +509,7 @@
   const sourcePanels = $derived<ExpandingPanelItem[]>([
     {
       id: 'prowlarr',
-      title: 'Prowlarr Multi-Indexer Bridge',
+      title: 'Prowlarr',
       summary:
         'Query your external Prowlarr server across all enabled torrent and Usenet indexers.',
       statusText: prowlarrStatusText,
@@ -515,7 +518,7 @@
     },
     {
       id: 'fshare',
-      title: 'Fshare catalog sources',
+      title: 'Fshare',
       summary:
         'Sync curated Vietnamese Fshare folders for fast direct HTTPS discovery and grabbing.',
       statusText: `${displayedFolderCount.toLocaleString()} folders`,
@@ -524,11 +527,35 @@
     },
     {
       id: 'stremio',
-      title: 'Stream sources',
-      summary: 'Manage Stremio, authorized JSON APIs, trusted Nuvio plugins, and official YouTube metadata.',
+      title: 'Stremio',
+      summary: 'Manage Stremio stream and catalog addons.',
       statusText: 'Addons',
       accent: '#9966CC',
       bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #9966CC 8%, transparent), transparent 70%)',
+    },
+    {
+      id: 'web-stream',
+      title: 'Web Stream Sources',
+      summary: 'Configure authorized public JSON stream endpoints and encrypted credentials.',
+      statusText: 'JSON APIs',
+      accent: '#22d3ee',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #22d3ee 8%, transparent), transparent 70%)',
+    },
+    {
+      id: 'nuvio',
+      title: 'Nuvio',
+      summary: 'Manage trusted plugin manifests in a bounded sandbox.',
+      statusText: 'Plugins',
+      accent: '#34d399',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #34d399 8%, transparent), transparent 70%)',
+    },
+    {
+      id: 'youtube',
+      title: 'YouTube',
+      summary: 'Configure official YouTube Data API access. Stream-only playback.',
+      statusText: 'Stream only',
+      accent: '#fb7185',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #fb7185 8%, transparent), transparent 70%)',
     },
   ]);
 </script>
@@ -537,11 +564,10 @@
   <ExpandingPanels
     items={sourcePanels}
     ariaLabel="Source connections and addons"
-    initialActiveId="stremio"
+    initialActiveId={requestedPanelId ?? 'stremio'}
     requestedActiveId={requestedPanelId}
     fillHeight
     headerVariant="banner"
-    collapsedWidth="clamp(132px, 14.5vw, 212px)"
   >
     {#snippet panelIcon(panelId, isOpen)}
       {#if panelId === 'prowlarr'}
@@ -550,6 +576,12 @@
         <img class="panel-app-logo" src="/images/logo_fshare.png" alt="" />
       {:else if panelId === 'stremio'}
         <Puzzle size={isOpen ? 26 : 30} aria-hidden="true" />
+      {:else if panelId === 'web-stream'}
+        <Globe size={isOpen ? 26 : 24} aria-hidden="true" />
+      {:else if panelId === 'nuvio'}
+        <Blocks size={isOpen ? 26 : 24} aria-hidden="true" />
+      {:else if panelId === 'youtube'}
+        <Youtube size={isOpen ? 26 : 24} aria-hidden="true" />
       {/if}
     {/snippet}
 
@@ -775,9 +807,18 @@
         </div>
       {:else if panelId === 'stremio'}
         <div class="sources-main"><StremioAddonsSettings embeddedInBanner /></div>
-        <WebStreamSourcesPanel />
-        <NuvioPluginsPanel />
-        <YouTubeSourcePanel />
+      {:else if panelId === 'web-stream'}
+        <div id="source-web-stream-title" class="sources-main">
+          <WebStreamSourcesPanel embeddedInBanner />
+        </div>
+      {:else if panelId === 'nuvio'}
+        <div id="source-nuvio-title" class="sources-main">
+          <NuvioPluginsPanel embeddedInBanner />
+        </div>
+      {:else if panelId === 'youtube'}
+        <div id="source-youtube-title" class="sources-main">
+          <YouTubeSourcePanel embeddedInBanner />
+        </div>
       {/if}
     {/snippet}
   </ExpandingPanels>
@@ -1185,7 +1226,61 @@
 </Modal>
 
 <style>
+  /* ponytail: five 58px rails reserve content width; stack below 1040px of actual panel space. */
+  .sources-expanding-wrap :global(.u389-p.on) {
+    min-width: 0;
+  }
+  .sources-expanding-wrap :global(.u389-banner-head) {
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+  .sources-expanding-wrap :global(.u389-banner-sub) {
+    white-space: normal;
+  }
+  @container (max-width: 1040px) {
+    .sources-expanding-wrap :global(.u389.fill-height) {
+      flex: none;
+      flex-direction: column;
+      height: auto;
+      min-height: 0;
+      padding: 6px;
+    }
+    .sources-expanding-wrap :global(.u389-p),
+    .sources-expanding-wrap :global(.u389-p.on) {
+      flex: none;
+      min-width: 0;
+      height: auto;
+      min-height: 0;
+    }
+    .sources-expanding-wrap :global(.u389-trig) {
+      position: relative;
+      inset: auto;
+      min-height: 52px;
+    }
+    .sources-expanding-wrap :global(.u389-ic) {
+      position: static;
+      transform: none;
+      width: 30px;
+      height: 30px;
+      flex: none;
+    }
+    .sources-expanding-wrap :global(.u389-lb) {
+      position: static;
+      transform: none;
+      font-size: 15px;
+      white-space: normal;
+    }
+    .sources-expanding-wrap :global(.u389-p:not(.on) .u389-ds) {
+      display: none;
+    }
+    .sources-expanding-wrap :global(.u389-content) {
+      flex: none;
+      min-height: auto;
+    }
+  }
+
   .sources-expanding-wrap {
+    container-type: inline-size;
     width: 100%;
     flex: 1;
     min-width: 0;

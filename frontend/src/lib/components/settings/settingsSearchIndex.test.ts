@@ -5,6 +5,7 @@ import SettingsMobileTabs from '$lib/components/settings/SettingsMobileTabs.svel
 import settingsTabsRaw from '$lib/components/settings/SettingsMobileTabs.svelte?raw';
 import GeneralTab from '$lib/components/settings/tabs/GeneralTab.svelte';
 import SourcesTab from '$lib/components/settings/tabs/SourcesTab.svelte';
+import sourcesTabRaw from '$lib/components/settings/tabs/SourcesTab.svelte?raw';
 import DownloadTab from '$lib/components/settings/tabs/DownloadTab.svelte';
 import IntegrationsTab from '$lib/components/settings/tabs/IntegrationsTab.svelte';
 import {
@@ -87,38 +88,75 @@ describe('Settings quick-navigate search & Lucian #027 / #389 tabs', () => {
     expect(body).not.toContain('general-extras');
   });
 
-  it('renders SourcesTab with 4x wide collapsed #389 panels and amethyst Stremio accent', () => {
-    const { body } = render(SourcesTab, {
-      props: {
-        integrationStatusValue: {
-          sonarr: null,
-          radarr: null,
-          prowlarr: {
-            enabled: false,
-            configured: false,
-            reachable: null,
-            message: '',
-            checked_at: null,
-          },
-          loading: false,
-          error: null,
-        },
-        folderImportedSourceCountValue: 0,
-        savedFolderSourceUrl: '',
+  const sourceProps = {
+    integrationStatusValue: {
+      sonarr: null,
+      radarr: null,
+      prowlarr: {
+        enabled: false,
+        configured: false,
+        reachable: null,
+        message: '',
+        checked_at: null,
       },
-    });
-    expect(body).toContain('u389');
-    expect(body).toContain('wide-collapsed');
-    expect(body).toContain('banner-header');
-    expect(body).toContain('u389-banner-hero');
-    expect(body).toContain('prowlarr.svg');
-    expect(body).toContain('logo_fshare.png');
-    expect(body).toContain('#9966CC');
-    expect(body).toContain('Stream sources');
-    expect(body).toContain('Web stream sources');
-    expect(body).toContain('Nuvio');
-    expect(body).toContain('YouTube');
-    expect(body).toContain('Stream only');
+      loading: false,
+      error: null,
+    },
+    folderImportedSourceCountValue: 0,
+    savedFolderSourceUrl: '',
+  };
+
+  it('renders six sibling source panels in order with compact rails and default Stremio', () => {
+    const { body } = render(SourcesTab, { props: sourceProps });
+    const ids = ['prowlarr', 'fshare', 'stremio', 'web-stream', 'nuvio', 'youtube'];
+    expect(
+      [...body.matchAll(/aria-controls="u389-body-([^"]+)"/g)].map((match) => match[1]),
+    ).toEqual(ids);
+    for (const title of [
+      'Prowlarr',
+      'Fshare',
+      'Stremio',
+      'Web Stream Sources',
+      'Nuvio',
+      'YouTube',
+    ]) {
+      expect(body).toContain(`>${title}</span>`);
+    }
+    expect(body).toContain('--u389-collapsed-w: 58px');
+    expect(body).not.toContain('wide-collapsed');
+    expect(sourcesTabRaw).toContain('container-type: inline-size');
+    expect(sourcesTabRaw).toContain('@container (max-width: 1040px)');
+    expect(body).toContain('aria-expanded="true" aria-controls="u389-body-stremio"');
+    expect(body.match(/ inert[ >]/g)).toHaveLength(5);
+    for (const accent of ['#f97316', '#ef5350', '#9966CC', '#22d3ee', '#34d399', '#fb7185'])
+      expect(body).toContain(accent);
+  });
+
+  it('isolates source controls and suppresses duplicate embedded headings', () => {
+    const { body } = render(SourcesTab, { props: sourceProps });
+    const content = (id: string) => body.split(`id="u389-body-${id}"`)[1].split('</section>')[0];
+    expect(content('stremio')).not.toContain('source-web-stream-title');
+    expect(content('stremio')).not.toContain('API keys are write-only');
+    expect(content('web-stream')).toContain('authorized public JSON');
+    expect(content('web-stream')).not.toContain('trusted plugin manifests');
+    expect(content('nuvio')).toContain('manifests and scripts you trust');
+    expect(content('nuvio')).not.toContain('official YouTube Data API');
+    expect(content('youtube')).toContain('official YouTube Data API');
+    expect(body).not.toMatch(/<h[23][^>]*>(Web stream sources|Nuvio plugins|YouTube)<\/h[23]>/);
+  });
+
+  it('maps each new settings search result to its independent panel and anchor', () => {
+    for (const [query, id] of [
+      ['web stream', 'web-stream'],
+      ['nuvio', 'nuvio'],
+      ['youtube', 'youtube'],
+    ]) {
+      const hit = filterSettingsSearch(query).find((item) => item.id === `sources-${id}`);
+      expect(hit).toMatchObject({ tab: 'sources', panelId: id, anchorId: `source-${id}-title` });
+      const { body } = render(SourcesTab, { props: { ...sourceProps, requestedPanelId: id } });
+      expect(body).toContain(`aria-expanded="true" aria-controls="u389-body-${id}"`);
+      expect(body).toContain(`id="source-${id}-title"`);
+    }
   });
 
   it('renders DownloadTab with Lucian #228 spotlight deck and IntegrationsTab with #389 panels', () => {

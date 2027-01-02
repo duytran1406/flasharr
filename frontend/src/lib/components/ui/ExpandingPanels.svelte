@@ -63,8 +63,9 @@
 
   function onStripKeydown(e: KeyboardEvent, idx: number) {
     let nextIdx = -1;
-    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % items.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+      nextIdx = (idx - 1 + items.length) % items.length;
     else if (e.key === 'Home') nextIdx = 0;
     else if (e.key === 'End') nextIdx = items.length - 1;
     if (nextIdx < 0) return;

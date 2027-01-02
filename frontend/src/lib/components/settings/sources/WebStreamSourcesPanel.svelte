@@ -11,7 +11,10 @@
     type StreamSourcePlugin,
   } from '$lib/api/streamSources';
 
-  let { plugin = 'web_stream' }: { plugin?: StreamSourcePlugin } = $props();
+  let {
+    plugin = 'web_stream',
+    embeddedInBanner = false,
+  }: { plugin?: StreamSourcePlugin; embeddedInBanner?: boolean } = $props();
   const uid = $props.id();
   const title = $derived(plugin === 'nuvio' ? 'Nuvio plugins' : 'Web stream sources');
   let instances = $state<PluginInstanceDto[]>([]);
@@ -179,7 +182,7 @@
 
 <section aria-label={title} aria-busy={busy}>
   <header>
-    <h2>{title}</h2>
+    {#if !embeddedInBanner}<h2>{title}</h2>{/if}
     <button type="button" disabled={busy} onclick={() => edit(null)}>Add source</button>
   </header>
   <p>

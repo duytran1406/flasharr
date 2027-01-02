@@ -8,6 +8,7 @@
   } from '$lib/api/youtube';
   import type { PluginInstanceDto } from '$lib/api/generated/PluginInstanceDto';
 
+  let { embeddedInBanner = false }: { embeddedInBanner?: boolean } = $props();
   let sources = $state<PluginInstanceDto[]>([]);
   let editing = $state<PluginInstanceDto | undefined>();
   let name = $state('YouTube');
@@ -99,9 +100,9 @@
   });
 </script>
 
-<section aria-labelledby={`${uid}-heading`} aria-busy={busy || loading}>
+<section aria-label="YouTube source configuration" aria-busy={busy || loading}>
   <header>
-    <h3 id={`${uid}-heading`}>YouTube</h3>
+    {#if !embeddedInBanner}<h3 id={`${uid}-heading`}>YouTube</h3>{/if}
     <span class="stream-only">Stream only</span>
   </header>
   <p>
