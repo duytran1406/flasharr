@@ -281,6 +281,42 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Opt-in release check: use the exact assembled frontend tree, not fixtures.
+    #[tokio::test]
+    #[ignore = "requires FLASHARR_TEST_STATIC_DIR pointing to a frontend build"]
+    async fn built_frontend_modules_have_javascript_mime_through_full_router() {
+        let dir = PathBuf::from(std::env::var("FLASHARR_TEST_STATIC_DIR").unwrap());
+        let app = router(testing::state(), &options(&dir, &[]));
+        let mut pending = vec![dir.join("_app")];
+        let mut checked = 0;
+        while let Some(folder) = pending.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "js") {
+                    let uri = format!("/{}", path.strip_prefix(&dir).unwrap().to_str().unwrap());
+                    let (status, kind, _, body) = get(app.clone(), &uri, None).await;
+                    assert_eq!(status, StatusCode::OK, "{uri}");
+                    assert!(
+                        kind.is_some_and(|kind| kind.contains("javascript")),
+                        "{uri}"
+                    );
+                    assert!(!body.starts_with("<!doctype html>"), "{uri}");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "no built modules checked");
+        eprintln!("checked {checked} real frontend JavaScript modules");
+        for uri in ["/settings", "/settings?tab=sources"] {
+            let (status, kind, _, body) = get(app.clone(), uri, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(kind.is_some_and(|kind| kind.starts_with("text/html")));
+            assert!(body.contains("_app/immutable/"));
+        }
+    }
+
     #[tokio::test]
     async fn unknown_api_paths_never_fall_through_to_the_frontend() {
         let dir = temp_static_dir("api404");

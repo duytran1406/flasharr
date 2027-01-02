@@ -8,6 +8,7 @@ const STALE_CHUNK_PATTERNS = [
   'Importing a module script failed',
   'error loading dynamically imported module',
   'Expected a JavaScript-or-Wasm module script',
+  'Expected a JavaScript module script',
 ];
 
 export function isStaleChunkError(error: unknown): boolean {
