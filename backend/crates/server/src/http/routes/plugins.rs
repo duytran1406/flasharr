@@ -62,6 +62,7 @@ pub async fn create_instance(
         settings: body.settings,
         secrets: body.secrets,
     };
+    validate_stream_input(config, &body.plugin, None, &input).await?;
     let view = config.plugins.create(&body.plugin, input).await?;
     Ok((StatusCode::CREATED, Json(view.into())))
 }
@@ -115,6 +116,44 @@ async fn enforce_stremio_create_constraints(
     Ok(())
 }
 
+/// Validate new source factories before persisting settings or changing encrypted secrets.
+async fn validate_stream_input(
+    config: &ConfigServices,
+    plugin: &str,
+    id: Option<&str>,
+    input: &InstanceInput,
+) -> Result<(), ApiError> {
+    if !matches!(plugin, "web_stream" | "nuvio" | "youtube") {
+        return Ok(());
+    }
+    let descriptor = config.registry.descriptor(plugin)?;
+    let mut secrets = std::collections::HashMap::new();
+    for spec in descriptor.fields.iter().filter(|spec| spec.secret) {
+        let value = match input.secrets.get(spec.name) {
+            Some(value) => value
+                .as_ref()
+                .filter(|value| !value.trim().is_empty())
+                .map(|value| flasharr_core::ports::Secret::new(value.clone())),
+            None => match id {
+                Some(id) => config.secrets.get(id, spec.name).await?,
+                None => None,
+            },
+        };
+        if let Some(value) = value {
+            secrets.insert(spec.name.to_owned(), value);
+        }
+    }
+    descriptor
+        .factory
+        .build(&flasharr_core::app::plugins::InstanceConfig {
+            id: id.unwrap_or("unsaved").to_owned(),
+            name: input.name.clone(),
+            settings: input.settings.clone(),
+            secrets,
+        })?;
+    Ok(())
+}
+
 /// One instance.
 pub async fn get_instance(
     State(state): State<AppState>,
@@ -136,7 +175,10 @@ pub async fn update_instance(
         settings: body.settings,
         secrets: body.secrets,
     };
-    let view = state.config()?.plugins.update(&id, input).await?;
+    let config = state.config()?;
+    let existing = config.plugins.get(&id).await?;
+    validate_stream_input(config, &existing.plugin, Some(&id), &input).await?;
+    let view = config.plugins.update(&id, input).await?;
     Ok(Json(view.into()))
 }
 
