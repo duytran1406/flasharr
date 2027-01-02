@@ -12,7 +12,9 @@
     Play,
     RefreshCw,
     RotateCcw,
+    Sparkles,
     Terminal,
+    ThumbsUp,
     Volume2,
     X,
   } from 'lucide-svelte';
@@ -22,14 +24,17 @@
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
   import {
     approveDubbingBatch,
+    approveDubbingTitleSubtitle,
     approveJob,
     cancelDubbingBatch,
     cancelJob,
     deleteJob,
+    downloadJobArchivedViSrt,
     dubarrStudioUrl,
     exportSrtUrl,
     exportVttUrl,
     fetchDubbingBatch,
+    fetchDubbingTitleSubtitles,
     formatDubbingApiError,
     getJobDetail,
     isTerminalDubbingStatus,
@@ -106,6 +111,10 @@
   let actionBusy = $state(false);
   let busyKind = $state<'pause' | 'resume' | 'retry' | 'remix' | 'cancel' | 'delete' | null>(null);
   let refreshBusy = $state(false);
+  let downloadingArchivedSrt = $state(false);
+  let archivedSrtUnavailable = $state(false);
+  let approvingSrt = $state(false);
+  let approvedSrtForJobId = $state<string | null>(null);
   const readOnly = $derived(authStore.isViewer);
 
   // Unified inline tree expansion state (#454 + #453)
@@ -234,6 +243,66 @@
   const checkpointPills = $derived(
     checkpoints.map((key) => ({ key, label: formatCheckpointLabel(key) })),
   );
+
+  const archivedViSrtPath = $derived.by(() => {
+    const raw = (activeDetail as Record<string, unknown> | null)?.artifacts as
+      | Record<string, unknown>
+      | undefined;
+    const p = raw?.archived_vi_srt;
+    return typeof p === 'string' && p.trim() ? p.trim() : null;
+  });
+
+  const jobScopeKey = $derived.by(() => {
+    const d = activeDetail as Record<string, unknown> | null;
+    const raw =
+      (typeof d?.scope_key === 'string' && d.scope_key.trim()) ||
+      (typeof d?.scope_ref === 'string' && d.scope_ref.trim()) ||
+      (typeof batch?.scope_ref === 'string' && batch.scope_ref.trim()) ||
+      '';
+    return raw || null;
+  });
+
+  async function handleDownloadArchivedViSrt() {
+    if (!activeJobId || downloadingArchivedSrt) return;
+    downloadingArchivedSrt = true;
+    try {
+      await downloadJobArchivedViSrt(activeJobId);
+      archivedSrtUnavailable = false;
+      toasts.success(`Downloaded ${activeJobId}.vi.srt`);
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('not available')) {
+        archivedSrtUnavailable = true;
+      }
+      toasts.error(formatDubbingApiError(err, 'Archived VI SRT is not available yet for this job.'));
+    } finally {
+      downloadingArchivedSrt = false;
+    }
+  }
+
+  async function handleApproveSrtForBible() {
+    if (!activeJobId || !jobScopeKey || approvingSrt || readOnly) return;
+    approvingSrt = true;
+    try {
+      const res = await fetchDubbingTitleSubtitles(jobScopeKey, { lang: 'vi' });
+      const match = (res.subtitles ?? []).find(
+        (item) => item.job_id === activeJobId || (archivedViSrtPath && item.file_path === archivedViSrtPath),
+      );
+      if (!match) {
+        toasts.info('No archived VI subtitle entry was found for this job yet.');
+        return;
+      }
+      await approveDubbingTitleSubtitle(jobScopeKey, match.id, {
+        approved: true,
+        evolve_now: false,
+      });
+      approvedSrtForJobId = activeJobId;
+      toasts.success('Approved VI SRT for Series Bible.');
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Failed to approve SRT for Series Bible.'));
+    } finally {
+      approvingSrt = false;
+    }
+  }
 
   const pipelineSteps = $derived(
     buildPipelineSteps({
@@ -1363,8 +1432,41 @@
               </div>
             {/if}
 
-            {#if activeJobId && (isTerminal || outputVideo || outputMka || (activeDetail?.cue_count ?? 0) > 0)}
+            {#if activeJobId && (isTerminal || outputVideo || outputMka || archivedViSrtPath || (activeDetail?.cue_count ?? 0) > 0)}
+              <div class="jm-gate0-strip" data-testid="job-gate0-strip">
+                <Sparkles size={13} aria-hidden="true" />
+                <span>
+                  <strong>Gate 0:</strong> Subtitle Discovery &amp; Bible Evolution
+                  {#if archivedViSrtPath}
+                    · Archived VI SRT ✓
+                  {/if}
+                </span>
+              </div>
               <div class="jm-export-links">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={downloadingArchivedSrt}
+                  disabled={archivedSrtUnavailable}
+                  title={archivedSrtUnavailable
+                    ? 'Archived VI SRT not available on Dubarr (404)'
+                    : 'Download mandatory archived .vi.srt from Dubarr'}
+                  onclick={() => void handleDownloadArchivedViSrt()}
+                >
+                  <Download size={13} aria-hidden="true" />
+                  Download VI SRT
+                </Button>
+                {#if !readOnly && jobScopeKey}
+                  <Button
+                    variant={approvedSrtForJobId === activeJobId ? 'primary' : 'secondary'}
+                    size="sm"
+                    loading={approvingSrt}
+                    onclick={() => void handleApproveSrtForBible()}
+                  >
+                    <ThumbsUp size={13} aria-hidden="true" />
+                    {approvedSrtForJobId === activeJobId ? 'Approved ✓' : 'Approve SRT for Bible'}
+                  </Button>
+                {/if}
                 <!-- eslint-disable svelte/no-navigation-without-resolve -->
                 <a class="cui-button" data-variant="ghost" href={exportVttUrl(activeJobId)} download>
                   <Download size={13} aria-hidden="true" />

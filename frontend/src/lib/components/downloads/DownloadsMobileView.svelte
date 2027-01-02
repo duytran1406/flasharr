@@ -7,6 +7,7 @@
   import {
     ChevronRight,
     CloudDownload,
+    Copy,
     ExternalLink,
     Gauge,
     HardDrive,
@@ -22,8 +23,14 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { Badge, Tag, downloadStatusBadge, mediaKindBadge, sourceBadge } from '@media-set/core-ui';
   import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
-  import { formatBytes, type DownloadTask, type StatusCounts } from '$lib/stores/downloads.svelte';
-  import type { BatchHierarchyKind, BatchSubItem, SeasonSubGroup } from './batchHierarchy';
+  import { formatBytes, formatSpeed, type DownloadTask, type StatusCounts } from '$lib/stores/downloads.svelte';
+  import {
+    leafStatus,
+    seasonFailure,
+    seasonToBatchGroup,
+    type BatchHierarchyKind,
+    type BatchSubItem,
+  } from './batchHierarchy';
   import {
     formatPaginationRange,
     getBatchStatus,
@@ -58,6 +65,7 @@
     onToggleMobileBatch: (batchId: string) => void;
     onStartCardLongPress: (e: PointerEvent, id: string) => void;
     onStartBatchLongPress: (e: PointerEvent, group: BatchGroup) => void;
+    onBatchContextMenu: (e: MouseEvent, group: BatchGroup) => void;
     onMoveLongPress?: (e: PointerEvent) => void;
     onCancelLongPress?: (e: PointerEvent) => void;
     onAction: (action: DownloadAction, id: string) => void;
@@ -67,6 +75,7 @@
     onRetryFileImport?: (taskId: string, name: string) => void;
     onShowDeleteConfirm: (task: DownloadTask) => void;
     onCopySafeSource: (task: DownloadTask) => void;
+    onCopyError: (message: string) => void;
     onPage: (page: number) => void;
     onPageSizeChange?: (size: number) => void;
     onResumeAll?: () => void;
@@ -92,6 +101,7 @@
     onToggleMobileBatch,
     onStartCardLongPress,
     onStartBatchLongPress,
+    onBatchContextMenu,
     onMoveLongPress,
     onCancelLongPress,
     onAction,
@@ -101,6 +111,7 @@
     onRetryFileImport,
     onShowDeleteConfirm,
     onCopySafeSource,
+    onCopyError,
     onPage,
     onPageSizeChange,
     onResumeAll,
@@ -122,6 +133,7 @@
     { label: 'Paused', key: 'PAUSED', count: (c) => c.paused },
     { label: 'Done', key: 'COMPLETED', count: (c) => c.completed },
     { label: 'Failed', key: 'FAILED', count: (c) => c.failed },
+    { label: 'Cancelled', key: 'CANCELLED', count: (c) => c.cancelled },
   ];
 
   /** "More" toggles the card unless a long press just opened the context menu. */
@@ -135,42 +147,20 @@
     onToggleMobileCard(id);
   }
 
-  let collapsedMobileSeasons = new SvelteSet<string>();
+  let expandedMobileSeasons = new SvelteSet<string>();
 
   function isMobileSeasonExpanded(seasonKey: string): boolean {
-    return !collapsedMobileSeasons.has(seasonKey);
+    return expandedMobileSeasons.has(seasonKey);
   }
 
   function toggleMobileSeason(seasonKey: string) {
-    if (collapsedMobileSeasons.has(seasonKey)) collapsedMobileSeasons.delete(seasonKey);
-    else collapsedMobileSeasons.add(seasonKey);
+    if (expandedMobileSeasons.has(seasonKey)) expandedMobileSeasons.delete(seasonKey);
+    else expandedMobileSeasons.add(seasonKey);
   }
 
   function slideDuration(): number {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 220;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
-  }
-
-  function seasonToBatchGroup(series: BatchGroup, season: SeasonSubGroup): BatchGroup {
-    return {
-      batchId: season.key,
-      batchName: `${series.batchName} · ${season.label}`,
-      hierarchyKind: 'series',
-      downloads: season.downloads,
-      itemSummaryLabel: `${season.episodes.length} ${season.episodes.length === 1 ? 'episode' : 'episodes'}`,
-      totalItems: season.totalItems,
-      totalSize: season.totalSize,
-      downloaded: season.downloaded,
-      progress: season.progress,
-      speed: season.speed,
-      source: season.source,
-      activeCount: season.activeCount,
-      completedCount: season.completedCount,
-      failedCount: season.failedCount,
-      pausedCount: season.pausedCount,
-      queuedCount: season.queuedCount,
-      createdAt: season.createdAt,
-    };
   }
 
   function fallbackSubItems(group: BatchGroup): BatchSubItem[] {
@@ -251,12 +241,12 @@
 
 {#snippet mobileSubItemCard(subItem: BatchSubItem, tier: 2 | 3)}
   {@const task = subItem.task}
-  {@const stateColor = getStateColor(task.state)}
+  {@const stateColor = getStateColor(leafStatus(task))}
   {@const active = isActiveState(task.state)}
   {@const cardExpanded = expandedMobileCardId === subItem.key}
   {@const mSt = task.needs_evaluation
     ? { tone: 'warning' as const, label: 'EVALUATE', dot: true }
-    : downloadStatusBadge(subItem.isPackFile ? (task.file_state ?? 'pending') : task.state)}
+    : downloadStatusBadge(leafStatus(task))}
   {@const mSrc = sourceBadge(taskSource(task))}
   <div
     class="download-card-mobile"
@@ -357,6 +347,14 @@
           >
         {/if}
       {/if}
+      {#if task.error_message}
+        <button
+          type="button"
+          class="mobile-action-btn"
+          onclick={() => onCopyError(task.error_message!)}
+          ><Copy size={16} aria-hidden="true" />Copy Error Message</button
+        >
+      {/if}
       {#if subItem.isPackFile && subItem.fileName && task.file_state === 'failed' && onRetryFileImport}
         <button
           type="button"
@@ -425,6 +423,7 @@
             e.currentTarget.focus();
             onToggleMobileBatch(group.batchId);
           }}
+          oncontextmenu={(e) => onBatchContextMenu(e, group)}
           onpointerdown={(e) => onStartBatchLongPress(e, group)}
           onpointermove={onMoveLongPress}
           onpointerup={onCancelLongPress}
@@ -474,8 +473,9 @@
             {#if group.hierarchyKind === 'series' && group.seasons && group.seasons.length > 0}
               {#each group.seasons as season (season.key)}
                 {@const seasonOpen = isMobileSeasonExpanded(season.key)}
-                {@const seasonStatus = getBatchStatus(season)}
                 {@const seasonGroup = seasonToBatchGroup(group, season)}
+                {@const failure = seasonFailure(season)}
+                {@const seasonStatus = getBatchStatus(failure ? seasonGroup : season)}
                 <div class="mobile-season-block">
                   <button
                     type="button"
@@ -492,6 +492,7 @@
                       e.currentTarget.focus();
                       toggleMobileSeason(season.key);
                     }}
+                    oncontextmenu={(e) => onBatchContextMenu(e, seasonGroup)}
                     onpointerdown={(e) => onStartBatchLongPress(e, seasonGroup)}
                     onpointermove={onMoveLongPress}
                     onpointerup={onCancelLongPress}
@@ -501,14 +502,14 @@
                     <span class="mobile-season-chevron u102-arrow"
                       ><ChevronRight size={16} aria-hidden="true" /></span
                     >
-                    <strong class="mobile-season-title">{season.label}</strong>
-                    <span class="mobile-season-count">
-                      ({season.episodes.length}
-                      {season.episodes.length === 1 ? 'ep' : 'eps'})
+                    <span class="mobile-season-info">
+                      <strong class="mobile-season-title">{season.label}</strong>
+                      <span class="mobile-season-count">{season.itemSummaryLabel}</span>
+                      {#if failure}<span class="mobile-season-failure">{failure}</span>{/if}
                     </span>
                     <span class="season-pct-badge">
                       <Badge tone={statusBadgeTone(seasonStatus.state)} size="xs" mono
-                        >{Math.round(season.progress)}%</Badge
+                        >{seasonStatus.state} · {Math.round(season.progress)}%{season.speed > 0 ? ` · ${formatSpeed(season.speed)}` : ''}</Badge
                       >
                     </span>
                   </button>
@@ -534,19 +535,21 @@
         {/if}
       </div>
     {:else}
-      {@render mobileSubItemCard(
-        {
-          key: row.download.id,
-          label: row.download.tmdb_title || row.download.filename,
-          sublabel:
-            row.download.tmdb_title && row.download.tmdb_title !== row.download.filename
-              ? row.download.filename
-              : null,
-          task: row.download,
-          size: row.download.size || 0,
-        },
-        2,
-      )}
+      {#if row.showJob !== false}
+        {@render mobileSubItemCard(
+          {
+            key: row.download.id,
+            label: row.download.tmdb_title || row.download.filename,
+            sublabel:
+              row.download.tmdb_title && row.download.tmdb_title !== row.download.filename
+                ? row.download.filename
+                : null,
+            task: row.download,
+            size: row.download.size || 0,
+          },
+          2,
+        )}
+      {/if}
       {#each row.subItems ?? [] as subItem (subItem.key)}
         {@render mobileSubItemCard(subItem, 3)}
       {/each}
@@ -746,6 +749,22 @@
       color: var(--cui-secondary);
       border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-glass-border));
       background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-2));
+    }
+    .mobile-batch-header,
+    .mobile-season-header {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .mobile-season-info {
+      min-width: 0;
+      display: grid;
+      gap: 0.2rem;
+    }
+    .mobile-season-failure {
+      color: var(--cui-danger);
+      font-size: var(--cui-text-xs);
+      overflow-wrap: anywhere;
     }
     .mobile-season-block {
       min-width: 0;

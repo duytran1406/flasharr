@@ -71,6 +71,8 @@ pub struct AppState {
     /// The search sessions and their fan-outs. `None` only in tests that do not
     /// need it.
     pub searches: Option<Arc<SearchService>>,
+    /// S2S Get-Source & Materialize service (ADR-0021).
+    pub sources: Option<Arc<flasharr_core::app::sources::SourceLookupService>>,
     /// The running searches and the topics the sockets watch.
     pub search_runs: Arc<SearchRuns>,
     /// The library service: what embedded Radarr-lite and Sonarr-lite hold,
@@ -122,6 +124,7 @@ impl AppState {
             placement: None,
             catalog: None,
             searches: None,
+            sources: None,
             search_runs: Arc::new(SearchRuns::default()),
             library: None,
             library_managers: Arc::new(Vec::new()),
@@ -187,10 +190,7 @@ impl AppState {
     }
 
     /// The same state with the shared placement engine.
-    pub fn with_placement(
-        mut self,
-        placement: Arc<flasharr_core::app::import::Placement>,
-    ) -> Self {
+    pub fn with_placement(mut self, placement: Arc<flasharr_core::app::import::Placement>) -> Self {
         self.placement = Some(placement);
         self
     }
@@ -493,6 +493,15 @@ impl AppState {
     }
 
     /// The search service, or `503 unavailable` if this build has none.
+    /// Uses this S2S source lookup & materialize service.
+    pub fn with_sources(
+        mut self,
+        sources: Arc<flasharr_core::app::sources::SourceLookupService>,
+    ) -> Self {
+        self.sources = Some(sources);
+        self
+    }
+
     pub fn searches(&self) -> Result<&Arc<SearchService>, ApiError> {
         self.searches.as_ref().ok_or_else(|| {
             ApiError::new(

@@ -1,5 +1,5 @@
 /* Lucian UX/UI Prompt theme tokens · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/
- * Mapped to Flasharr Obsidian --cui-* semantic tokens with both light and dark selector support.
+ * Mapped to Flasharr Obsidian --cui-* semantic tokens (dark-only Obsidian theme).
  * Keeps the .ux base rules with font-family: inherit per porting.md. */
 
 :root {
@@ -29,35 +29,9 @@
   --ux-spring: var(--cui-ease-spring);
 }
 
-:root[data-theme="light"] {
-  color-scheme: light;
-  --ux-page: #f4f2ee;
-  --ux-surface: #ffffff;
-  --ux-surface-2: #f5f3ef;
-  --ux-surface-3: #eae7e1;
-  --ux-ink: #16151b;
-  --ux-ink-2: #57535f;
-  --ux-ink-3: #6e6a76;
-  --ux-line: rgba(22, 21, 27, 0.1);
-  --ux-line-2: rgba(22, 21, 27, 0.18);
-  --ux-accent: #0284c7;
-  --ux-accent-2: #2563eb;
-  --ux-accent-soft: rgba(2, 132, 199, 0.12);
-  --ux-accent-ink: #ffffff;
-  --ux-mint: #0f766e;
-  --ux-warn: #b45309;
-  --ux-danger: #be123c;
-  --ux-glass: rgba(255, 255, 255, 0.72);
-  --ux-glass-line: rgba(255, 255, 255, 0.9);
-  --ux-shadow: rgba(15, 23, 42, 0.12);
-  --ux-shadow-strong: rgba(15, 23, 42, 0.24);
-  --ux-grad: linear-gradient(120deg, #0284c7, #2563eb 55%, #0f766e);
-  --ux-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ux-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
-}
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root {
     color-scheme: dark;
     --ux-page: var(--cui-surface-0);
     --ux-surface: var(--cui-surface-1);

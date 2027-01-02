@@ -46,7 +46,7 @@ use flasharr_core::{
 use flasharr_engine::{follow_settings, DownloadSettings, Engine, EngineConfig, ResolverLookup};
 use flasharr_providers::{
     fshare::folders::sync::SyncService,
-    http_host::HttpHostResolver,
+    http_host::{HttpHostResolver, StreamResolver, STREAM_PROVIDER_ID},
     prowlarr::resolver::{
         ProwlarrResolver, ResolvedProwlarrRef, EXTENSION_KEY as PROWLARR_RESOLVER_KEY,
     },
@@ -371,11 +371,17 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         Arc::clone(&services.bus),
     );
     let direct_http: Arc<dyn LinkResolver> = Arc::new(HttpHostResolver::direct_default());
+    let registry_for_stream = Arc::clone(&services.registry);
+    let stream_resolver: Arc<dyn LinkResolver> = Arc::new(StreamResolver::new(
+        ProviderId::new(STREAM_PROVIDER_ID)?,
+        Arc::new(move || registry_for_stream.search_sources()),
+    ));
+    let fallback_resolvers = vec![Arc::clone(&direct_http), Arc::clone(&stream_resolver)];
     let engine = start_engine(
         &supervisor,
         &services,
         Arc::clone(&embedded.repo),
-        Arc::clone(&direct_http),
+        fallback_resolvers.clone(),
         config.bt_listen_port,
     )
     .await?;
@@ -388,7 +394,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         Arc::clone(&engine),
         built_in_managers.clone(),
         Arc::clone(&embedded.repo) as Arc<dyn EmbeddedCatalogStore>,
-        direct_http,
+        fallback_resolvers,
     );
     let auth = Arc::new(build_auth(&store, key.clone()));
     let client_options = ClientOptions {
@@ -409,7 +415,8 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
     let searches = build_search_service(&catalog, &services);
     let (library, discovery) =
         build_library_and_discovery(built_in_managers.clone(), Arc::clone(&acq_repo), &services);
-    let dubbing = build_dubbing_service(&supervisor, &store, &services, &embedded.repo, &discovery)?;
+    let dubbing =
+        build_dubbing_service(&supervisor, &store, &services, &embedded.repo, &discovery)?;
     let scheduler = start_embedded_scheduler(
         &supervisor,
         EmbeddedSchedulerDeps {
@@ -426,6 +433,14 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         },
     );
     auto_bridge.bind(&scheduler);
+    let sources_service = Arc::new(flasharr_core::app::sources::SourceLookupService::new(
+        Arc::clone(&services.registry),
+        Arc::new(super::sources_wiring::EmbeddedLocalSourceProvider::new(
+            Arc::clone(&embedded.repo),
+        )),
+        Arc::new(super::sources_wiring::EnvEgressInfo),
+        Arc::new(RandomIds),
+    ));
     let state = AppState::new(sessions, capabilities())
         .with_config(services)
         .with_auth(auth, client_options)
@@ -441,6 +456,7 @@ pub async fn build(config: &ServerConfig) -> Result<App, CoreError> {
         .with_placement(placement)
         .with_catalog(catalog)
         .with_searches(searches)
+        .with_sources(sources_service)
         .with_library(library)
         .with_library_managers(built_in_managers)
         .with_library_admins(embedded.admins())
@@ -511,6 +527,7 @@ fn build_search_service(
             Arc::clone(&services.bus),
             Arc::new(RandomIds),
         )
+        .with_enrich_bound(Duration::from_secs(4))
         .with_registry(Arc::clone(&services.registry)),
     )
 }
@@ -613,7 +630,7 @@ async fn start_engine(
     supervisor: &TaskSupervisor,
     services: &ConfigServices,
     embedded_repo: Arc<SqliteEmbeddedLibraryRepo>,
-    direct_http: Arc<dyn LinkResolver>,
+    fallback_resolvers: Vec<Arc<dyn LinkResolver>>,
     bt_listen_port: Option<u16>,
 ) -> Result<Arc<Engine>, CoreError> {
     let registry = Arc::clone(&services.registry);
@@ -622,7 +639,12 @@ async fn start_engine(
             .link_resolvers()
             .into_iter()
             .find(|resolver| &resolver.id() == id)
-            .or_else(|| (&direct_http.id() == id).then(|| Arc::clone(&direct_http)))
+            .or_else(|| {
+                fallback_resolvers
+                    .iter()
+                    .find(|resolver| &resolver.id() == id)
+                    .cloned()
+            })
     });
     let engine = Engine::new(ClientId::new("engine")?, EngineConfig::default(), lookup)?;
     let bt_root = std::path::PathBuf::from(
@@ -692,13 +714,13 @@ fn start_acquisitions(
     engine: Arc<Engine>,
     mut libraries: Vec<Arc<dyn LibraryManager>>,
     catalog_store: Arc<dyn EmbeddedCatalogStore>,
-    direct_http: Arc<dyn LinkResolver>,
+    fallback_resolvers: Vec<Arc<dyn LinkResolver>>,
 ) -> (Arc<AcquisitionService>, Arc<Placement>) {
     let providers = RegistryProviders::new(
         Arc::clone(&services.registry),
         vec![engine as Arc<dyn DownloadClient>],
     )
-    .with_fallback_resolvers(vec![direct_http]);
+    .with_fallback_resolvers(fallback_resolvers);
     for reg_lib in services.registry.library_managers() {
         if !libraries
             .iter()

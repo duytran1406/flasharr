@@ -82,6 +82,10 @@ mod tests {
             },
             debrid: None,
             playback_url: None,
+            proxy_headers: Vec::new(),
+            stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+            is_hls: false,
+            is_dash: false,
         }
     }
 

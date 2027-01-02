@@ -110,6 +110,8 @@ fn link(url: String, name: &str, size: Option<u64>) -> DirectLink {
         expires_at: None,
         reusable: false,
         checksum: None,
+        headers: Vec::new(),
+        stream_kind: flasharr_core::ports::DirectLinkKind::File,
     }
 }
 

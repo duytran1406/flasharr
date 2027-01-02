@@ -12,4 +12,5 @@ pub mod plugins;
 pub mod registry;
 pub mod search;
 pub mod settings;
+pub mod sources;
 pub mod subtitles;

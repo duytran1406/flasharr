@@ -404,9 +404,9 @@ describe('arrOpsHelpers', () => {
 
   it('computes table slots dynamically for single-page and multi-page views', () => {
     expect(computeTableSlots(8, 0, 1)).toBe(0);
-    expect(computeTableSlots(8, 5, 1)).toBe(5);
+    expect(computeTableSlots(8, 5, 1)).toBe(8);
     expect(computeTableSlots(8, 8, 1)).toBe(8);
-    expect(computeTableSlots(16, 8, 1)).toBe(8);
+    expect(computeTableSlots(16, 8, 1)).toBe(16);
     expect(computeTableSlots(8, 10, 2)).toBe(8);
     expect(computeTableSlots(9, 20, 3)).toBe(9);
   });

@@ -20,8 +20,9 @@ pub fn default_title(locator: &Locator) -> String {
         Locator::Torrent {
             source: TorrentSource::Magnet { uri },
             ..
-        } if magnet_display_name(uri.expose()).is_some() => magnet_display_name(uri.expose())
-            .unwrap_or_else(|| "Torrent".to_owned()),
+        } if magnet_display_name(uri.expose()).is_some() => {
+            magnet_display_name(uri.expose()).unwrap_or_else(|| "Torrent".to_owned())
+        }
         Locator::Torrent {
             source:
                 TorrentSource::TorrentBytes {
@@ -40,6 +41,7 @@ pub fn default_title(locator: &Locator) -> String {
             info_hash: None, ..
         } => "Torrent".to_owned(),
         Locator::DebridItem { provider, .. } => format!("Item on {provider}"),
+        Locator::Stream { url, .. } => format!("Stream from {}", host_of(&url.redacted())),
     }
 }
 
@@ -164,6 +166,8 @@ mod tests {
             expires_at: None,
             reusable: false,
             checksum: None,
+            headers: Vec::new(),
+            stream_kind: crate::ports::DirectLinkKind::File,
         }
     }
 

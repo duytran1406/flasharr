@@ -130,6 +130,10 @@ fn a_base32_hash_becomes_hexadecimal() {
         },
         debrid: None,
         playback_url: None,
+        proxy_headers: Vec::new(),
+        stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+        is_hls: false,
+        is_dash: false,
     }]);
     assert_eq!(candidates.len(), 1);
     let hash = candidates[0].info_hash.as_ref().unwrap().as_str();
@@ -149,6 +153,10 @@ fn a_stream_without_a_filename_is_named_after_the_addon() {
         behavior_hints: Default::default(),
         debrid: None,
         playback_url: None,
+        proxy_headers: Vec::new(),
+        stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+        is_hls: false,
+        is_dash: false,
     }]);
     assert_eq!(candidates[0].name, "Test stream");
     assert_eq!(candidates[0].file_name, None);
@@ -170,6 +178,10 @@ fn stream_title_seeders_and_parsed_size_populate_candidate_when_filename_omitted
         },
         debrid: None,
         playback_url: None,
+        proxy_headers: Vec::new(),
+        stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+        is_hls: false,
+        is_dash: false,
     }]);
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].name, "Dune.Part.Two.2024.2160p.WEB-DL.mkv");
@@ -206,6 +218,10 @@ fn embedded_debrid_streams_become_cached_hosted_files_and_uncached_stay_torrents
             playback_url: Some(SensitiveUrl::new(
                 "https://comet.elfhosted.com/cfg/playback/ep1",
             )),
+            proxy_headers: Vec::new(),
+            stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+            is_hls: false,
+            is_dash: false,
         },
         StreamCandidate {
             info_hash: "c".repeat(40),
@@ -221,6 +237,10 @@ fn embedded_debrid_streams_become_cached_hosted_files_and_uncached_stay_torrents
             playback_url: Some(SensitiveUrl::new(
                 "https://torrentio.strem.fun/resolve/torbox/key/cccccccccccccccccccccccccccccccccccccccc/0/ep1.mkv",
             )),
+            proxy_headers: Vec::new(),
+            stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+            is_hls: false,
+            is_dash: false,
         },
         // Uncached stream with no info_hash must be skipped (never download placeholder clip).
         StreamCandidate {
@@ -237,6 +257,10 @@ fn embedded_debrid_streams_become_cached_hosted_files_and_uncached_stay_torrents
             playback_url: Some(SensitiveUrl::new(
                 "https://comet.elfhosted.com/cfg/playback/uncached",
             )),
+            proxy_headers: Vec::new(),
+            stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+            is_hls: false,
+            is_dash: false,
         },
     ]);
 
@@ -261,7 +285,11 @@ fn embedded_debrid_streams_become_cached_hosted_files_and_uncached_stay_torrents
 #[test]
 fn instant_cached_season_pack_with_hash_keeps_torrent_locator_and_cache_hint() {
     use crate::stremio::streams::{BehaviorHints, DebridStreamHint, StreamCandidate};
-    use flasharr_core::domain::{ids::ProviderId, locator::{Locator, SensitiveUrl}, release::CacheState};
+    use flasharr_core::domain::{
+        ids::ProviderId,
+        locator::{Locator, SensitiveUrl},
+        release::CacheState,
+    };
 
     let hash = "2a614c42af1a7809cc73a60c1e267a75b3bd671c";
     let candidates = source(manifest(&["series"], None)).streams_to_candidates(vec![
@@ -283,6 +311,10 @@ fn instant_cached_season_pack_with_hash_keeps_torrent_locator_and_cache_hint() {
             playback_url: Some(SensitiveUrl::new(format!(
                 "https://torrentio.strem.fun/resolve/torbox/key/{hash}/0/ep1.mkv"
             ))),
+            proxy_headers: Vec::new(),
+            stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+            is_hls: false,
+            is_dash: false,
         },
         StreamCandidate {
             info_hash: hash.into(),
@@ -299,12 +331,19 @@ fn instant_cached_season_pack_with_hash_keeps_torrent_locator_and_cache_hint() {
             playback_url: Some(SensitiveUrl::new(format!(
                 "https://torrentio.strem.fun/resolve/torbox/key/{hash}/0/ep1.mkv"
             ))),
+            proxy_headers: Vec::new(),
+            stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+            is_hls: false,
+            is_dash: false,
         },
     ]);
 
     assert_eq!(candidates.len(), 2);
     assert!(matches!(candidates[0].locator, Locator::Torrent { .. }));
-    assert_eq!(candidates[0].info_hash.as_ref().map(|h| h.as_str()), Some(hash));
+    assert_eq!(
+        candidates[0].info_hash.as_ref().map(|h| h.as_str()),
+        Some(hash)
+    );
     assert_eq!(
         candidates[0].cache_hint,
         Some(CacheState::Cached {
@@ -314,4 +353,37 @@ fn instant_cached_season_pack_with_hash_keeps_torrent_locator_and_cache_hint() {
     // Single-episode instant-cached stream still keeps HostedFile with no info_hash.
     assert!(matches!(candidates[1].locator, Locator::HostedFile { .. }));
     assert_eq!(candidates[1].info_hash, None);
+}
+
+#[test]
+fn falls_back_to_tmdb_or_tvdb_when_imdb_missing_and_manifest_supports_it() {
+    let tmdb_source = source(manifest(&["series"], Some(&["tt", "tmdb:"])));
+    assert_eq!(
+        tmdb_source.pick_id(&query(None, Some(115785))),
+        Some("tmdb:115785".to_owned())
+    );
+
+    let tvdb_source = source(manifest(&["series"], Some(&["tt", "tvdb:"])));
+    let tvdb_query = SearchQuery {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                imdb: None,
+                tmdb: None,
+                tvdb: Some(332463),
+            },
+            title: "Chi's Sweet Adventure".into(),
+            year: Some(2016),
+        },
+        target: Target::Episode {
+            season: 3,
+            episode: 1,
+        },
+        aliases: Vec::new(),
+    };
+    assert_eq!(tvdb_source.pick_id(&tvdb_query), Some("tvdb:332463".to_owned()));
+
+    let imdb_only = source(manifest(&["series"], Some(&["tt"])));
+    assert_eq!(imdb_only.pick_id(&query(None, Some(115785))), None);
+    assert_eq!(imdb_only.pick_id(&tvdb_query), None);
 }

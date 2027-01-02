@@ -209,3 +209,17 @@ describe('debridStreamParser (DebridUI-inspired Stremio & Debrid intelligence)',
     expect(meta.extractedSizeBytes).toBe(Math.round(16.8 * 1024 ** 3));
   });
 });
+
+it.each([
+  ['Movie.VIE.SUB.1080p', ['VietSub']],
+  ['Movie.ViE.DUB.1080p', ['VietDub']],
+  ['Movie.VIE.SUB.VIE.DUB', ['VietDub', 'VietSub']],
+  ['Movie.TMPH.Sub.Viet', ['VietDub', 'VietSub']],
+  ['Movie.TVP.VS', ['VietDub', 'VietSub']],
+  ['Movie.TMPD.Phụ.Đề', ['VietDub', 'VietSub']],
+  ['Movie.Lồng.Tiếng', ['VietDub']],
+  ['Movie.English.SUB-JadViE', []],
+  ['Movie.🇻🇳', ['VIE']],
+] as const)('classifies Vietnamese markers in %s', (title, expected) => {
+  expect(parseDebridStreamMeta(title).structuredTags.filter(({ category }) => category === 'language').map(({ label }) => label)).toEqual(expected);
+});

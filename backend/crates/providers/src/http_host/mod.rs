@@ -16,6 +16,7 @@
 pub mod descriptor;
 pub mod filename;
 pub mod resolver;
+pub mod stream_resolver;
 mod throttle;
 
 pub use descriptor::{descriptor, HttpHostFactory, PLUGIN};
@@ -23,4 +24,7 @@ pub use filename::{extract_filename, parse_content_disposition, sanitize_filenam
 pub use resolver::{
     is_fshare_host, parse_content_range_total, parse_custom_headers, HttpHostConfig,
     HttpHostResolver, SsrfPolicy, DEFAULT_PROVIDER_ID, LINK_LIFETIME,
+};
+pub use stream_resolver::{
+    SearchSourceLookup, StreamResolver, STREAM_LINK_LIFETIME, STREAM_PROVIDER_ID,
 };

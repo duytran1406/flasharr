@@ -234,7 +234,7 @@ fn insert_movie_tx(conn: &Connection, input: &NewMovie) -> Result<MovieRecord, D
         .ok_or_else(|| CoreError::permanent("inserted movie missing").into())
 }
 
-fn query_movies_where(
+pub(super) fn query_movies_where(
     conn: &Connection,
     where_and_order: &str,
     params_slice: &[&dyn rusqlite::ToSql],

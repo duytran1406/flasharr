@@ -1,13 +1,14 @@
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { expect, test } from 'vitest';
+import SmartSearchResults from './SmartSearchResults.svelte';
 import SmartSearchSourceTabs from './SmartSearchSourceTabs.svelte';
 import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
 import SmartSearchEpisodeGroup from './SmartSearchEpisodeGroup.svelte';
 import SmartSearchSeasonGroup from './SmartSearchSeasonGroup.svelte';
 import SeasonPackBatchItem from './SeasonPackBatchItem.svelte';
 import QualityProfileForceGrabModal from './QualityProfileForceGrabModal.svelte';
-import type { RawSearchResult } from './resultUtils';
+import { adaptSearchRowToRaw, releaseSummary, resultSource, seasonReleaseView, sourceTabs, type RawSearchResult } from './resultUtils';
 
 const file: RawSearchResult = {
   name: 'Show.S01E01.1080p.mkv',
@@ -34,9 +35,6 @@ test('source filters remain ordinary keyboard buttons; primary CTA promoted; cle
       results: { sources: { torrent: { state: 'failed', message: 'Tracker unavailable' } } },
     },
   }).body;
-  expect(html).toContain('aria-pressed="true"');
-  expect(html).not.toContain('role="tab');
-  expect(html).not.toContain('tabindex="-1"');
   expect(html).toContain('Source counts cover the entire search');
   expect(html).toContain('Some sources unavailable');
   expect(html).toContain('Tracker unavailable');
@@ -80,6 +78,7 @@ test('episode rows restore compact still thumbnails, canonical numbering, signal
   const html = render(SmartSearchEpisodeGroup, {
     props: {
       season: 4,
+      releases: [file],
       ep: {
         episode_number: 7,
         name: 'Canonical episode',
@@ -95,7 +94,7 @@ test('episode rows restore compact still thumbnails, canonical numbering, signal
   expect(html).toContain('14 seeders');
   expect(html).not.toContain('Plot text');
   const packs = render(SmartSearchEpisodeGroup, {
-    props: { season: 4, ep: { episode_number: 'PACKS' }, expanded: true },
+    props: { season: 4, ep: { episode_number: 'PACKS' }, releases: [], expanded: true },
   }).body;
   expect(packs).toContain('S04 PACK');
   expect(packs).toContain('Pack titles do not verify episode coverage');
@@ -203,7 +202,7 @@ test('single-episode season group hides packs, coverage bar, and sibling episode
   const html = render(SmartSearchSeasonGroup, {
     props: {
       targetEpisode: 2,
-      season: {
+      view: seasonReleaseView({
         season: 1,
         episode_count: 10,
         episode_metadata_known: true,
@@ -222,7 +221,7 @@ test('single-episode season group hides packs, coverage bar, and sibling episode
           { episode_number: 2, name: 'Target Ep', files: [file] },
           { episode_number: 3, name: 'Other Ep', files: [file] },
         ],
-      },
+      }, 'all', [], 'recommended', 2),
     },
   }).body;
   expect(html).toContain('Season 1 · Episode 2');
@@ -259,4 +258,54 @@ test('QualityProfileForceGrabModal renders quality label, profile name, and acti
   expect(html).toContain('Standard 1080p');
   expect(html).toContain('Yes, add &amp; grab');
   expect(html).toContain('No, grab only');
+});
+
+test('one native results table retains source choices and available tag controls', () => {
+  const html = render(SmartSearchResults, {
+    props: { mediaType: 'movie', results: { groups: [{ files: [{ ...file, name: 'Movie.VIE.SUB.1080p' }] }] } },
+  }).body;
+  expect(html.match(/<table\b/g)).toHaveLength(1);
+  expect(html).toMatch(/<th scope="col"[^>]*>Release<\/th>/);
+  expect(html).toContain('aria-pressed="true"');
+  expect(html).not.toContain('role="tab');
+  for (const label of ['All', 'Debrid', 'Fshare', 'Torrent', 'VIE.SUB', 'Profile: highest score']) expect(html).toContain(label);
+  expect(html).not.toContain('VIE.DUB');
+});
+
+test('smart search distinguishes HLS and direct stream rows from torrent and debrid', () => {
+  expect(sourceTabs.map(([id]) => id)).toContain('stream');
+
+  const hlsRaw = adaptSearchRowToRaw({
+    id: 'c-hls',
+    name: 'Movie 2026 1080p',
+    coverage: { kind: 'movie' },
+    quality: 1080,
+    size_bytes: null,
+    seeders: null,
+    cache: { kind: 'unknown' },
+    candidates: ['c-hls'],
+    sources: ['stremio-moviebox'],
+    delivery_kind: 'hls_stream',
+  });
+  expect(resultSource(hlsRaw)).toBe('stream');
+  expect(releaseSummary(hlsRaw).health).toBe('HLS → MKV');
+  const hlsHtml = render(SmartSearchReleaseRow, { props: { file: hlsRaw, onDownload() {} } }).body;
+  expect(hlsHtml).toContain('HLS STREAM');
+
+  const mp4Raw = adaptSearchRowToRaw({
+    id: 'c-mp4',
+    name: 'Movie 2026 1080p',
+    coverage: { kind: 'movie' },
+    quality: 1080,
+    size_bytes: 500_000_000,
+    seeders: null,
+    cache: { kind: 'unknown' },
+    candidates: ['c-mp4'],
+    sources: ['stremio-moviebox'],
+    delivery_kind: 'direct_stream',
+  });
+  expect(resultSource(mp4Raw)).toBe('stream');
+  expect(releaseSummary(mp4Raw).health).toBe('Direct HTTP');
+  const mp4Html = render(SmartSearchReleaseRow, { props: { file: mp4Raw, onDownload() {} } }).body;
+  expect(mp4Html).toContain('STREAM');
 });

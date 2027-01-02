@@ -4,7 +4,7 @@
  * Single source of truth (SSOT) is Dubarr DB — Flasharr never stores shadow copies.
  */
 
-import { get, post, put } from '$lib/api/client';
+import { get, patch, post, put } from '$lib/api/client';
 
 export type CanonicalMediaKind = 'tv' | 'series' | 'season' | 'episode' | 'movie';
 
@@ -160,6 +160,105 @@ export function initializeDubbingTitle(
   payload: InitializeDubbingTitlePayload,
 ): Promise<DubbingUnifiedTitle> {
   return post<DubbingUnifiedTitle>('/api/dubbing/titles/initialize', payload);
+}
+
+export interface TitleSubtitleArchiveItem {
+  id: number;
+  scope_key: string;
+  file_path: string;
+  sha256?: string;
+  lang: string;
+  origin: 'local_sidecar' | 'flasharr' | 'dub_generated' | 'sub_generated' | string;
+  job_id?: string | null;
+  episode_key?: string;
+  cue_count?: number;
+  mined_into_bible?: boolean | number;
+  approved_by_user?: boolean | number;
+  created_at?: string | null;
+  updated_at?: string | null;
+  [key: string]: unknown;
+}
+
+export interface TitleSubtitleArchiveResponse {
+  scope_key: string;
+  subtitles: TitleSubtitleArchiveItem[];
+  total: number;
+}
+
+export interface TitleEvolveRequest {
+  use_flasharr?: boolean;
+  force_rescan?: boolean;
+  max_episodes?: number;
+  include_approved_generated?: boolean;
+}
+
+export interface TitleEvolveDiff {
+  characters_added?: number;
+  glossary_added?: number;
+  honorifics_added?: number;
+  forbidden_added?: number;
+  locked_preserved?: number;
+  [key: string]: unknown;
+}
+
+export interface TitleEvolveResult {
+  evolved?: boolean;
+  mined_count?: number;
+  skipped_count?: number;
+  cooldown_active?: boolean;
+  cooldown_remaining_s?: number;
+  source?: string | null;
+  diff?: TitleEvolveDiff;
+  [key: string]: unknown;
+}
+
+export interface TitleSubtitleApproveRequest {
+  approved: boolean;
+  evolve_now?: boolean;
+}
+
+export interface TitleSubtitleApproveResponse {
+  ok: boolean;
+  scope_key: string;
+  entry_id: number;
+  approved_by_user: boolean;
+  evolve_result?: TitleEvolveResult | null;
+}
+
+export function evolveDubbingTitle(
+  scopeKey: string,
+  body: TitleEvolveRequest = {},
+): Promise<TitleEvolveResult> {
+  return post<TitleEvolveResult>(
+    `/api/dubbing/titles/${encodeURIComponent(scopeKey)}/evolve`,
+    body,
+  );
+}
+
+export function fetchDubbingTitleSubtitles(
+  scopeKey: string,
+  query: { lang?: string; origin?: string } = {},
+): Promise<TitleSubtitleArchiveResponse> {
+  return get<TitleSubtitleArchiveResponse>(
+    `/api/dubbing/titles/${encodeURIComponent(scopeKey)}/subtitles`,
+    {
+      query: {
+        lang: query.lang?.trim() || undefined,
+        origin: query.origin?.trim() || undefined,
+      },
+    },
+  );
+}
+
+export function approveDubbingTitleSubtitle(
+  scopeKey: string,
+  entryId: number,
+  body: TitleSubtitleApproveRequest,
+): Promise<TitleSubtitleApproveResponse> {
+  return patch<TitleSubtitleApproveResponse>(
+    `/api/dubbing/titles/${encodeURIComponent(scopeKey)}/subtitles/${entryId}/approve`,
+    body,
+  );
 }
 
 export function saveDubbingTitle(

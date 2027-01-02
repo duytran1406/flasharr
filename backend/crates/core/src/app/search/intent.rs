@@ -107,11 +107,21 @@ impl SearchIntent {
             }
         }
         let season_episodes = match self.target {
-            Target::Season { season } => details
-                .seasons
-                .iter()
-                .find(|info| info.number == season)
-                .map(|info| info.episode_count),
+            Target::Season { season } => {
+                let found = details
+                    .seasons
+                    .iter()
+                    .find(|info| info.number == season)
+                    .map(|info| info.episode_count)
+                    .filter(|count| *count > 0);
+                if found.is_some()
+                    && (self.season_episodes.is_none() || details.media.ids.tvdb.is_some())
+                {
+                    found
+                } else {
+                    self.season_episodes
+                }
+            }
             _ => None,
         };
         let collection = details.belongs_to_collection.clone().or(self.collection);
@@ -162,7 +172,7 @@ impl SearchIntent {
             return vec![self.query(self.target)];
         }
         match (self.target, caps.episodes, self.season_episodes) {
-            (Target::Season { season }, true, Some(count)) => (1..=count)
+            (Target::Season { season }, true, Some(count)) if count > 0 => (1..=count)
                 .map(|episode| self.query(Target::Episode { season, episode }))
                 .collect(),
             _ => Vec::new(),

@@ -1,8 +1,16 @@
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { DownloadState, DownloadTask } from '$lib/stores/downloads.svelte';
-import { buildTitleBatchGroups, titleGroupsToDisplayRows } from './batchHierarchy';
+import {
+  buildTitleBatchGroups,
+  failedTaskErrors,
+  seasonToBatchGroup,
+  titleGroupsToDisplayRows,
+} from './batchHierarchy';
+import DownloadsContextMenus from './DownloadsContextMenus.svelte';
+import DownloadsMobileView from './DownloadsMobileView.svelte';
 import DownloadsTable from './DownloadsTable.svelte';
+import DownloadsTableLeafRow from './DownloadsTableLeafRow.svelte';
 
 function makeTask(
   overrides: Partial<DownloadTask> & { id: string; filename?: string; state?: DownloadState },
@@ -82,7 +90,7 @@ function baseProps() {
 }
 
 describe('DownloadsTable (origin/main exact port)', () => {
-  it('renders table with inline Source/Status filter dropdowns, batch row, season row, and episodes', () => {
+  it('renders table with inline Source/Status filter dropdowns, batch row and initially closed seasons', () => {
     const tasks: DownloadTask[] = [
       makeTask({
         id: 's1e1',
@@ -147,10 +155,8 @@ describe('DownloadsTable (origin/main exact port)', () => {
     expect(expanded).toContain('Season 01');
     expect(expanded).toContain('Season 02');
     expect(expanded).not.toContain('row-subline');
-    expect(expanded).toContain('batch-child-row');
-    expect(expanded).toContain('data-download-id="s1e1"');
-    expect(expanded).toContain('Good News About Hell');
-    expect(expanded).toContain('Hello Ms Cobel');
+    expect(expanded).not.toContain('batch-child-row');
+    expect(expanded).not.toContain('data-download-id="s1e1"');
   });
 
   it('applies column visibility classes, renders collection/movie rows, and empty state', () => {
@@ -203,6 +209,92 @@ describe('DownloadsTable (origin/main exact port)', () => {
     expect(empty).toContain('Queue empty.');
   });
 
+  it('shows one failed job, counts numbered episodes, and offers the parent error on both menus', () => {
+    const pack = makeTask({
+      id: 'pack',
+      filename: 'Show.S09E01.mp4',
+      target: { kind: 'season', season: 9 },
+      state: 'FAILED',
+      error_message: 'Invalid video header',
+      size: 6500,
+      downloaded: 650,
+      files: [
+        ...Array.from({ length: 63 }, (_, i) => `Show.S09E${i + 1}.mp4`),
+        'Promo.mkv',
+        'Ad.mp4',
+      ].map((name) => ({ name, size_bytes: 100, placed_path: null })),
+    });
+    const series = buildTitleBatchGroups([pack])[0]!;
+    const season = series.seasons![0]!;
+    const group = seasonToBatchGroup(series, season);
+    expect(series.itemSummaryLabel).toBe('1 season · 63 episodes · 2 other files');
+    expect(season.failedCount).toBe(1);
+    expect(group).toMatchObject({ failedCount: 1, totalItems: 1, downloaded: 650, progress: 10 });
+    expect(
+      failedTaskErrors([
+        pack,
+        pack,
+        { ...pack, id: 'other', error_message: 'Timeout' },
+        { ...pack, state: 'COMPLETED', error_message: 'Stale' },
+      ]),
+    ).toEqual(['Invalid video header', 'Timeout']);
+
+    const expanded = new Set([series.batchId]);
+    const props = { ...baseProps(), displayRows: titleGroupsToDisplayRows([series]) };
+    const desktop = render(DownloadsTable, { props: { ...props, expandedBatches: expanded } }).body;
+    const noop = vi.fn();
+    const mobile = render(DownloadsMobileView, {
+      props: {
+        ...props,
+        expandedMobileCardId: null,
+        expandedMobileBatches: expanded,
+        longPressFired: false,
+        onToggleMobileCard: noop,
+        onToggleMobileBatch: noop,
+        onStartCardLongPress: noop,
+        onStartBatchLongPress: noop,
+        onBatchContextMenu: noop,
+        onAction: noop,
+        onOpenInfo: noop,
+        onShowTaskDetails: noop,
+        onShowDeleteConfirm: noop,
+        onCopySafeSource: noop,
+        onCopyError: noop,
+        onLongPressFiredReset: noop,
+      },
+    }).body;
+    for (const html of [desktop, mobile]) {
+      expect(html).toContain('1 job failed: Invalid video header');
+      expect(html).not.toContain('UNTRACKED');
+      expect(html).not.toContain('Promo.mkv');
+      expect(html).not.toContain('Full Season Pack');
+      expect(html).not.toContain('error-row');
+    }
+    for (const batchContextMenu of [series, group]) {
+      const menu = render(DownloadsContextMenus, {
+        props: {
+          contextMenuId: null,
+          contextMenuPos: { x: 0, y: 0 },
+          batchContextMenu,
+          batchContextMenuPos: { x: 0, y: 0 },
+          allDownloads: [pack],
+          onAction: noop,
+          onOpenInfo: noop,
+          onShowTaskDetails: noop,
+          onCopySafeSource: noop,
+          onCopyError: noop,
+          onShowDeleteConfirm: noop,
+          onBatchAction: noop,
+          onShowBatchDetails: noop,
+          onHide: noop,
+        },
+      }).body;
+      expect(menu).toContain('Copy Error Message');
+      expect(menu).toContain('Retry Failed (1)');
+      expect(menu).toContain('Delete (1)');
+    }
+  });
+
   it('renders EVALUATE badge and inline Evaluate button for destination conflict tasks', () => {
     const conflictTask = makeTask({
       id: '57becff0dc074e3acb0b3650a43ecb97',
@@ -218,13 +310,18 @@ describe('DownloadsTable (origin/main exact port)', () => {
       tmdb_title: 'Spidey and His Amazing Friends',
       target: { kind: 'season', season: 3 },
     });
-    const groups = buildTitleBatchGroups([conflictTask]);
-    const displayRows = titleGroupsToDisplayRows(groups);
-    const html = render(DownloadsTable, {
+    const [series] = buildTitleBatchGroups([conflictTask]);
+    const html = render(DownloadsTableLeafRow, {
       props: {
-        ...baseProps(),
-        displayRows,
-        expandedBatches: new Set(['media:tv:404491']),
+        subItem: series!.seasons![0]!.episodes[0]!,
+        tier: 3,
+        selected: false,
+        checked: false,
+        justCompleted: false,
+        onSelectRow: vi.fn(),
+        onToggleCheck: vi.fn(),
+        onShowDetails: vi.fn(),
+        onContextMenu: vi.fn(),
         onEvaluateTask: vi.fn(),
       },
     }).body;

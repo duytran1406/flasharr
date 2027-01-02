@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import '$lib/components/media/title-stage.css';
   import MonitorRibbon from '$lib/components/media/MonitorStatusRibbon.svelte';
-  import { Captions, Film, FolderInput, FolderOpen, Info } from 'lucide-svelte';
+  import { Film, FolderInput, FolderOpen, Info, Languages, Search } from 'lucide-svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -16,16 +16,15 @@
   import TitleManagementDeck from '$lib/components/media/TitleManagementDeck.svelte';
   import type { FilesModalMode } from '$lib/components/media/TitleFilesPanel.svelte';
   import { movieArrController } from '$lib/components/media/libraryTitleController.svelte';
-  import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
-  import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
   import DubbingBibleLinkCard from '$lib/components/dubbing/DubbingBibleLinkCard.svelte';
   import DubbingContextMenu, {
     type ContextMenuItem,
   } from '$lib/components/dubbing/DubbingContextMenu.svelte';
-  import DubbingStatusBadge from '$lib/components/dubbing/DubbingStatusBadge.svelte';
   import { isDubbedStatus } from '$lib/api/dubbing';
   import { capabilities } from '$lib/stores/capabilities.svelte';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
   import { dubbingStore } from '$lib/stores/dubbing.svelte';
+  import { episodeCardStatus } from '$lib/utils/mediaCardStatus';
   import {
     formatHistoryEvent,
     formatPlacedKind,
@@ -38,6 +37,7 @@
   } from '$lib/services/libraryCrud';
   import { formatDiskSize } from '$lib/stores/arr';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
+  import { subtitlesStore, summarizeMediaTracks } from '$lib/stores/subtitles.svelte';
   import { ui } from '$lib/stores/ui.svelte';
 
   const movieId = $derived(Number(page.params.id));
@@ -60,7 +60,6 @@
   let filesModalOpen = $state(false);
   let filesModalMode = $state<FilesModalMode>('files');
   let editModalOpen = $state(false);
-  let subtitleModalOpen = $state(false);
   let ctxMenu = $state<{ x: number; y: number; header: string; items: ContextMenuItem[] } | null>(
     null,
   );
@@ -127,11 +126,11 @@
     }
 
     items.push({
-      id: 'subtitles',
-      label: 'Subtitles (VI/EN)',
-      icon: 'subtitles',
+      id: 'localization',
+      label: 'Localization (Sub & Dub)',
+      icon: 'dub',
       separatorBefore: true,
-      onSelect: () => (subtitleModalOpen = true),
+      onSelect: () => openMovieLocalization(targetFile),
     });
     items.push({
       id: 'manage-files',
@@ -306,6 +305,68 @@
     filesModalMode = mode;
     filesModalOpen = true;
   }
+
+  $effect(() => {
+    const fid = effectiveFileId;
+    if (fid != null && fid > 0) {
+      untrack(() => {
+        void subtitlesStore.loadFileTracks(fid);
+      });
+    }
+  });
+
+  const movieTracks = $derived(subtitlesStore.getFileTracks(effectiveFileId));
+  const movieSummary = $derived(summarizeMediaTracks(movieTracks));
+  const movieDubInfo = $derived(effectivePath ? dubbingStore.infoForPath(effectivePath) : null);
+  const movieTransfer = $derived(downloadStore.transferFor({ kind: 'movie', tmdbId: realTmdbId }));
+  const movieFileStatus = $derived(
+    episodeCardStatus({
+      hasFile,
+      monitored: Boolean(movie?.monitored),
+      isUpcoming: false,
+      transfer: hasFile ? null : movieTransfer,
+    }),
+  );
+
+  function openMovieLocalization(targetFile?: LibraryFileDto | null) {
+    if (!movie) return;
+    const file = targetFile ?? primaryFile;
+    if (file && capabilities.has('dubbing')) {
+      void dubbingStore.openForScope(
+        'movie',
+        `movie:${movie.library_id}`,
+        `${movie.title} · ${basenameOf(file)}`,
+        { fileId: file.id },
+      );
+      return;
+    }
+    openMovieSubtitles(file);
+  }
+
+  function openMovieSubtitles(targetFile?: LibraryFileDto | null) {
+    if (!movie) return;
+    const file = targetFile ?? primaryFile;
+    const path = file?.absolute_path ?? effectivePath;
+    const fileId = file?.id ?? effectiveFileId;
+    dubbingStore.openSubtitleHub({
+      title: file && files.length > 1 ? `${movie.title} · ${basenameOf(file)}` : subtitleModalTitle,
+      fileId,
+      movieId: Number(movie.library_id),
+      tmdbId: realTmdbId,
+      hasFile: Boolean(file || hasFile),
+      canonicalPath: path,
+      mediaType: 'movie',
+      dubbingScope:
+        file || primaryFile
+          ? {
+              scope: 'movie',
+              scopeRef: `movie:${movie.library_id}`,
+              fallbackTitle: `${movie.title} · ${basenameOf((file ?? primaryFile)!)}`,
+              fileId: (file ?? primaryFile)!.id,
+            }
+          : null,
+    });
+  }
 </script>
 
 <svelte:head>
@@ -430,98 +491,101 @@
 
     <div class="detail-grid">
       <div class="main-content">
-        <!-- Media file & streams panel -->
+        <!-- Watch readiness card (answers: Is this movie ready to watch?) -->
         <section
-          class="panel bento-card"
-          aria-label="Movie files and streams"
+          class="panel bento-card readiness-card"
+          aria-label="Watch readiness"
           oncontextmenu={(e) => openMediaFileContextMenu(e, primaryFile)}
         >
           <div class="panel-head">
             <div class="panel-title-group">
-              <h2 class="section-label cui-heading">Media file &amp; streams</h2>
-              <Badge tone={hasFile ? 'success' : 'warning'} size="xs" dot>
-                {hasFile ? 'On Disk' : 'Missing'}
-              </Badge>
-              {#if primaryFile?.quality_name}
-                <Badge tone="primary" size="xs" mono>{primaryFile.quality_name}</Badge>
-              {/if}
-              {#if hasFile}
-                <Badge tone={cutoffMet ? 'success' : 'primary'} size="xs">
-                  {cutoffMet ? 'Cutoff Met' : 'Upgrade Wanted'}
-                </Badge>
-              {/if}
-              {#if primaryFile?.placed_kind}
-                <Tag label={formatPlacedKind(primaryFile.placed_kind)} variant="format" size="xs" />
-              {/if}
-              {#if hasFile && effectivePath}
-                <DubbingStatusBadge path={effectivePath} compact={false} showMissing={true} />
-              {/if}
+              <h2 class="section-label cui-heading">Watch readiness</h2>
+              <Badge tone={movieFileStatus.tone} color={movieFileStatus.color} size="xs" dot>{movieFileStatus.label}</Badge>
             </div>
-            <div class="panel-actions">
-              {#if hasFile}
-                <Button variant="secondary" size="sm" onclick={() => (subtitleModalOpen = true)}>
-                  <Captions size={16} aria-hidden="true" /> Subtitles (VI/EN)
-                </Button>
-              {:else}
-                <Button variant="secondary" size="sm" onclick={() => openFiles('import')}>
-                  <FolderInput size={16} aria-hidden="true" /> Manual import
-                </Button>
-              {/if}
+            {#if hasFile}
               <Button variant="ghost" size="sm" onclick={() => openFiles('files')}>
-                <FolderOpen size={16} aria-hidden="true" /> Manage files
+                <FolderOpen size={15} aria-hidden="true" />
+                {files.length > 1 ? `Files (${files.length})` : 'File details'}
               </Button>
-            </div>
+            {/if}
           </div>
 
-          {#if files.length > 1}
-            <div class="copies-list">
-              {#each files as file (file.id)}
-                <div
-                  class="copy-row"
-                  role="group"
-                  aria-label={basenameOf(file)}
-                  oncontextmenu={(e) => openMediaFileContextMenu(e, file)}
-                >
-                  <div class="copy-head">
-                    <span class="file-path" title={file.absolute_path}>{basenameOf(file)}</span>
-                    <div class="copy-badges">
-                      {#if file.quality_name}
-                        <Badge tone="primary" size="xs" mono>{file.quality_name}</Badge>
-                      {/if}
-                      <span class="meta-muted">{formatDiskSize(file.size_bytes)}</span>
-                    </div>
-                  </div>
-                  <div class="tracks-row">
-                    <MediaTracksBadges
-                      fileId={file.id}
-                      hasFile={true}
-                      dubbingPath={file.absolute_path}
-                      onOpenModal={() => (subtitleModalOpen = true)}
-                    />
-                  </div>
-                </div>
-              {/each}
-            </div>
-          {:else}
-            <div class="file-path" title={effectivePath ?? ''}>
-              {#if effectivePath}
-                {effectivePath}
+          <div class="readiness-grid">
+            <div class="readiness-tile">
+              <span class="readiness-label">Video</span>
+              {#if hasFile}
+                <strong class="readiness-value is-ok">
+                  {primaryFile?.quality_name || 'Complete'}
+                </strong>
+                <span class="readiness-sub">
+                  {formatDiskSize(effectiveSize)} · {cutoffMet ? 'Cutoff Met' : 'Upgrade Wanted'}
+                </span>
               {:else}
-                No file on disk yet. Run Smart Search or import an existing local file.
+                <strong class="readiness-value" style="color: {movieFileStatus.color}">{movieFileStatus.label}</strong>
+                <span class="readiness-sub">{movieTransfer ? 'Active transfer' : 'No video file on disk'}</span>
               {/if}
             </div>
 
-            {#if hasFile}
-              <div class="tracks-row">
-                <MediaTracksBadges
-                  fileId={effectiveFileId}
-                  {hasFile}
-                  dubbingPath={effectivePath}
-                  onOpenModal={() => (subtitleModalOpen = true)}
-                />
+            <div class="readiness-tile">
+              <span class="readiness-label">Vietnamese Sub</span>
+              {#if !hasFile}
+                <strong class="readiness-value is-muted">Unavailable</strong>
+                <span class="readiness-sub">Import video first</span>
+              {:else if movieSummary.vi.kind === 'both' || movieSummary.vi.kind === 'sidecar'}
+                <strong class="readiness-value is-ok">Ready</strong>
+                <span class="readiness-sub">Sidecar .srt</span>
+              {:else if movieSummary.vi.kind === 'embedded'}
+                <strong class="readiness-value is-ok">Ready</strong>
+                <span class="readiness-sub">Embedded track</span>
+              {:else}
+                <strong class="readiness-value is-warn">Missing</strong>
+                <span class="readiness-sub">Search or AI Generate</span>
+              {/if}
+            </div>
+
+            {#if capabilities.has('dubbing')}
+              <div class="readiness-tile">
+                <span class="readiness-label">Vietnamese Dub</span>
+                {#if !hasFile}
+                  <strong class="readiness-value is-muted">Unavailable</strong>
+                  <span class="readiness-sub">Import video first</span>
+                {:else if movieDubInfo && isDubbedStatus(movieDubInfo.status)}
+                  <strong class="readiness-value is-ok">Ready</strong>
+                  <span class="readiness-sub">{movieDubInfo.status === 'dubbed_mkv' ? 'VietDub MKV' : 'VietDub .vi.mka'}</span>
+                {:else if movieDubInfo?.status === 'processing'}
+                  <strong class="readiness-value is-primary">In progress</strong>
+                  <span class="readiness-sub">Running on Dubarr</span>
+                {:else if movieDubInfo?.status === 'review'}
+                  <strong class="readiness-value is-warn">Review ready</strong>
+                  <span class="readiness-sub">Open Localization</span>
+                {:else}
+                  <strong class="readiness-value is-muted">Not dubbed</strong>
+                  <span class="readiness-sub">Optional</span>
+                {/if}
               </div>
             {/if}
-          {/if}
+          </div>
+
+          <div class="readiness-actions">
+            {#if hasFile}
+              <Button variant="primary" size="sm" onclick={() => openMovieLocalization(primaryFile)}>
+                <Languages size={15} aria-hidden="true" /> Localization
+              </Button>
+              <Button variant="secondary" size="sm" onclick={() => openMovieSmartSearch()}>
+                <Search size={15} aria-hidden="true" /> Smart Search
+              </Button>
+              <Button variant="ghost" size="sm" onclick={() => openFiles('files')}>
+                <FolderOpen size={15} aria-hidden="true" /> File Details
+              </Button>
+            {:else}
+              <Button variant="primary" size="sm" onclick={() => openMovieSmartSearch()}>
+                <Search size={15} aria-hidden="true" /> Smart Search
+              </Button>
+              <Button variant="secondary" size="sm" onclick={() => openFiles('import')}>
+                <FolderInput size={15} aria-hidden="true" /> Manual import
+              </Button>
+            {/if}
+          </div>
         </section>
 
         <!-- Recent activity & wanted summary -->
@@ -579,7 +643,7 @@
           bind:filesModalMode
           bind:editModalOpen
           onChooseRelease={openMovieSmartSearch}
-          onOpenSubtitles={() => (subtitleModalOpen = true)}
+          onOpenSubtitles={() => openMovieLocalization(primaryFile)}
           onRemoved={() => void goto(resolve('/library'))}
           onFilesChanged={reloadMovie}
         />
@@ -591,15 +655,6 @@
         />
       </aside>
     </div>
-
-    <SubtitleModal
-      open={subtitleModalOpen}
-      onClose={() => (subtitleModalOpen = false)}
-      title={subtitleModalTitle}
-      fileId={effectiveFileId}
-      movieId={Number(movie.library_id)}
-      tmdbId={realTmdbId}
-    />
 
     <DubbingContextMenu
       open={ctxMenu !== null}
@@ -613,36 +668,159 @@
 </div>
 
 <style>
-  .copies-list {
+  .readiness-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: var(--cui-space-sm);
+  }
+  .readiness-tile {
     display: flex;
     flex-direction: column;
-    gap: 0;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: var(--cui-radius-tag);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-line);
   }
-  .copy-row {
+  .readiness-label {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+  .readiness-value {
+    font-size: var(--cui-text-md, 0.95rem);
+    font-weight: 700;
+    color: var(--cui-text-primary);
+  }
+  .readiness-value.is-ok {
+    color: var(--cui-success);
+  }
+  .readiness-value.is-warn {
+    color: var(--cui-warning);
+  }
+  .readiness-value.is-primary {
+    color: var(--cui-primary);
+  }
+  .readiness-value.is-muted {
+    color: var(--cui-text-secondary);
+  }
+  .readiness-sub {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+  }
+  .readiness-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--cui-space-xs);
+  }
+  .saved-files-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .saved-file-row {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-xs);
-    padding: var(--cui-space-sm);
+    padding: var(--cui-space-sm) 0;
     border-top: 1px solid var(--cui-line);
     transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
-  @media (hover: hover) {
-    .copy-row:hover {
-      background: var(--cui-surface-hover);
-    }
+  .saved-file-row:first-child {
+    border-top: 0;
+    padding-top: 0;
   }
-  .copy-head {
+  .saved-file-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-xs);
+    gap: var(--cui-space-xs) var(--cui-space-sm);
   }
-  .copy-badges {
+  .saved-file-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 280px;
+  }
+  .saved-file-name {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    color: var(--cui-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: min(100%, 42rem);
+  }
+  .saved-copy-btn {
+    padding: 3px;
+    color: var(--cui-text-tertiary);
+  }
+  .saved-file-actions {
     display: flex;
     align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .saved-file-streams {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--cui-space-xs);
-    font-variant-numeric: tabular-nums;
+  }
+  .saved-file-details {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+  .saved-file-details summary {
+    cursor: pointer;
+    user-select: none;
+    width: fit-content;
+    color: var(--cui-text-secondary);
+  }
+  .saved-file-details summary:hover {
+    color: var(--cui-text-primary);
+  }
+  .saved-details-body {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: var(--cui-radius-tag);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-line);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .saved-detail-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .saved-detail-label {
+    flex-shrink: 0;
+    min-width: 4.5rem;
+    color: var(--cui-text-tertiary);
+  }
+  .saved-detail-val {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+    overflow-wrap: anywhere;
+  }
+  .saved-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--cui-space-sm);
+    padding: var(--cui-space-sm);
+    border-radius: var(--cui-radius-tag);
+    background: var(--cui-surface-2);
+    border: 1px solid var(--cui-line);
   }
   .movie-library-detail {
     display: flex;
@@ -751,7 +929,7 @@
   .movie-library-detail .main-content {
     gap: var(--cui-space-lg);
   }
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .movie-library-detail .detail-grid {
       padding-bottom: calc(
         var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
@@ -836,7 +1014,7 @@
     white-space: nowrap;
   }
   @media (prefers-reduced-motion: reduce) {
-    .copy-row {
+    .saved-file-row {
       transition: none;
     }
   }

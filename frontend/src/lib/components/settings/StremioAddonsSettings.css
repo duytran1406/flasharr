@@ -1,6 +1,6 @@
 /* Extracted styles from StremioAddonsSettings.svelte */
   .stremio-surface {
-    --addon-accent: #9966cc;
+    --addon-accent: var(--cui-primary);
     display: flex;
     width: 100%;
     height: 100%;
@@ -12,7 +12,7 @@
     overflow: hidden;
     clip-path: var(--cui-chamfer-sm);
     border: 1px solid color-mix(in srgb, var(--addon-accent) 28%, var(--cui-line));
-    background: color-mix(in srgb, var(--cui-surface-1) 88%, transparent);
+    background: var(--cui-surface-1);
   }
 
   .stremio-surface.embedded {
@@ -70,22 +70,8 @@
       gap: 0.55rem;
       overflow: hidden;
       padding: 0.65rem 0.9rem;
-      border-left: 3px solid var(--addon-accent);
+      background: color-mix(in srgb, var(--addon-accent) 8%, transparent);
       font-family: var(--cui-font-mono);
-    }
-
-    .bento-head::after,
-    .banner-dots {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background-image: radial-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px);
-      background-size: 6px 6px;
-      pointer-events: none;
-    }
-
-    .bento-head::after {
-      mask-image: linear-gradient(to right, #000, transparent 70%);
     }
 
     .bento-head > * {
@@ -123,19 +109,21 @@
       place-items: center;
       flex: none;
       padding: 0;
-      border: 1px solid color-mix(in srgb, var(--addon-accent) 45%, var(--cui-line));
-      clip-path: var(--cui-chamfer-xs);
-      background: color-mix(in srgb, var(--addon-accent) 10%, var(--cui-surface-2));
-      color: var(--addon-accent);
+      border: 1px solid var(--cui-line);
+      border-radius: var(--cui-radius-tag, 6px);
+      background: var(--cui-surface-2);
+      color: var(--cui-text-secondary);
       cursor: pointer;
       transition:
         border-color var(--cui-duration-fast) var(--cui-ease-out),
-        background-color var(--cui-duration-fast) var(--cui-ease-out);
+        background-color var(--cui-duration-fast) var(--cui-ease-out),
+        color var(--cui-duration-fast) var(--cui-ease-out);
     }
 
     .refresh-action:hover:not(:disabled) {
-      border-color: var(--addon-accent);
-      background: color-mix(in srgb, var(--addon-accent) 18%, var(--cui-surface-2));
+      border-color: var(--cui-line-strong);
+      background: var(--cui-surface-hover);
+      color: var(--cui-text-primary);
     }
 
     .refresh-action:focus-visible,
@@ -203,73 +191,78 @@
     .add-block form {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0.5rem;
+      gap: 10px;
+      align-items: center;
     }
 
     .add-block input {
       min-width: 0;
-      min-height: 40px;
-      padding: 0.5rem 0.8rem;
-      border: 1px solid color-mix(in srgb, var(--addon-accent) 28%, var(--cui-line));
-      border-radius: 0;
-      clip-path: var(--cui-chamfer-xs);
-      background: var(--cui-input-bg);
+      height: 40px;
+      padding: 0 14px;
+      border: 1px solid var(--cui-line);
+      border-radius: var(--cui-radius-tag, 6px);
+      background: var(--cui-surface-0);
       color: var(--cui-text-primary);
       font: 400 var(--cui-text-sm)/1.3 var(--cui-font-mono);
+      transition:
+        border-color 0.18s var(--cui-ease-out),
+        box-shadow 0.18s var(--cui-ease-out);
     }
 
     .add-block input:focus-visible {
-      outline: 2px solid var(--addon-accent);
-      outline-offset: 1px;
+      outline: none;
+      border-color: var(--cui-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 22%, transparent);
     }
 
     .primary-add.flasharr-btn {
-      display: grid;
-      width: 40px;
-      min-width: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       height: 40px;
       min-height: 40px;
-      place-items: center;
-      padding: 0;
+      padding: 0 14px;
+      white-space: nowrap;
     }
 
     .quick-add {
-      gap: 0.45rem;
-      margin-top: 0.65rem;
+      gap: 6px;
+      margin-top: 12px;
       flex-wrap: wrap;
+      align-items: center;
     }
 
     .quick-add > span {
-      margin-right: 0.2rem;
-      color: var(--cui-text-secondary);
-      font-size: var(--cui-text-xs);
+      margin-right: 2px;
+      color: var(--cui-text-tertiary);
+      font-size: 11px;
+      white-space: nowrap;
     }
 
     .quick-add button {
       display: inline-flex;
       align-items: center;
-      gap: 0.35rem;
-      min-height: 32px;
-      padding: 0.3rem 0.65rem;
-      border: 1px solid color-mix(in srgb, var(--addon-accent) 26%, var(--cui-line));
-      border-radius: 0;
-      clip-path: var(--cui-chamfer-xs);
-      background: color-mix(in srgb, var(--cui-surface-2) 86%, transparent);
+      gap: 5px;
+      min-height: 28px;
+      padding: 0 9px;
+      border: 1px solid var(--cui-line);
+      border-radius: var(--cui-radius-tag, 6px);
+      background: var(--cui-surface-2);
       color: var(--cui-text-secondary);
-      font-size: var(--cui-text-xs);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
       cursor: pointer;
+      transition:
+        border-color 0.18s var(--cui-ease-out),
+        background-color 0.18s var(--cui-ease-out),
+        color 0.18s var(--cui-ease-out);
     }
 
     .quick-add button:hover:not(:disabled) {
-      border-color: color-mix(in srgb, var(--addon-accent) 62%, var(--cui-line));
-      background: color-mix(in srgb, var(--addon-accent) 12%, var(--cui-surface-2));
+      border-color: color-mix(in srgb, var(--addon-accent) 48%, var(--cui-line));
+      background: color-mix(in srgb, var(--addon-accent) 10%, var(--cui-surface-2));
       color: var(--cui-text-primary);
-    }
-
-    .quick-add .quick-modal-trigger {
-      margin-inline-start: auto;
-      color: var(--addon-accent);
-      border-color: color-mix(in srgb, var(--addon-accent) 44%, var(--cui-line));
     }
 
     .preset-dot {
@@ -282,34 +275,40 @@
     .block-divider {
       height: 1px;
       flex: none;
-      margin: 12px 0;
-      background: color-mix(in srgb, var(--addon-accent) 20%, var(--cui-line));
+      margin: 18px 0 16px;
+      background: var(--cui-line);
     }
 
     .list-header {
       justify-content: space-between;
       gap: 1rem;
       flex: none;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
 
     .list-header h3 {
       margin: 0;
-      color: var(--cui-text-secondary);
-      font: 800 var(--cui-text-xs)/1 var(--cui-font-mono);
-      letter-spacing: 0.08em;
+      color: var(--cui-text-primary);
+      font: 600 var(--cui-text-sm)/1.2 var(--cui-font-heading);
+      letter-spacing: -0.01em;
     }
 
     .list-header span {
-      color: var(--cui-text-secondary);
+      color: var(--cui-text-tertiary);
       font-size: var(--cui-text-xs);
+      font-variant-numeric: tabular-nums;
     }
 
     .empty-state {
       margin: 0;
-      padding: 1.5rem 0;
+      padding: 40px 24px;
+      text-align: center;
+      border: 1px dashed var(--cui-line-strong);
+      border-radius: var(--cui-radius-card, 8px);
+      background: color-mix(in srgb, var(--cui-surface-2) 50%, transparent);
       color: var(--cui-text-secondary);
       font-size: var(--cui-text-sm);
+      line-height: 1.5;
     }
 
     .addon-list {
@@ -334,25 +333,19 @@
       flex: none;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
       min-width: 0;
-      padding: 11px 14px;
-      border: 1px solid color-mix(in srgb, var(--addon-accent) 26%, var(--cui-line));
-      clip-path: var(--cui-chamfer-xs);
-      background: linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--addon-accent) 9%, var(--cui-surface-2)),
-        var(--cui-surface-2) 50%,
-        color-mix(in srgb, var(--cui-primary) 4%, var(--cui-surface-2))
-      );
-      box-shadow: inset 3px 0 color-mix(in srgb, var(--addon-accent) 62%, transparent);
+      padding: 14px 16px;
+      border: 1px solid var(--cui-line);
+      border-radius: var(--cui-radius-card, 8px);
+      background: var(--cui-surface-2);
       transition:
         opacity 0.18s var(--cui-ease-standard),
         border-color 0.18s var(--cui-ease-standard);
     }
 
     .addon-card:hover {
-      border-color: color-mix(in srgb, var(--addon-accent) 52%, var(--cui-line));
+      border-color: color-mix(in srgb, var(--addon-accent) 42%, var(--cui-line));
     }
 
     .addon-card.disabled {
@@ -739,7 +732,7 @@
     }
 
     .modal-lead-icon {
-      color: #9966cc;
+      color: var(--cui-primary);
       font-size: var(--cui-text-xl);
       margin-top: 2px;
     }
@@ -805,7 +798,7 @@
     }
 
     .preset-chip.installed {
-      border-color: color-mix(in srgb, #9966cc 42%, var(--cui-line));
+      border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-line));
     }
 
     .preset-pick {
@@ -822,19 +815,19 @@
     }
 
     .preset-pick:hover:not(:disabled) {
-      color: #9966cc;
+      color: var(--cui-primary);
     }
 
     .preset-monogram {
       font: 800 var(--cui-text-xs)/1 var(--cui-font-mono);
-      color: #9966cc;
+      color: var(--cui-primary);
     }
 
     .preset-installed-dot {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #9966cc;
+      background: var(--cui-primary);
     }
 
     .preset-configure {
@@ -848,7 +841,7 @@
     }
 
     .preset-configure:hover {
-      color: #9966cc;
+      color: var(--cui-primary);
       background: var(--cui-surface-1);
     }
 
@@ -888,8 +881,8 @@
     }
 
     .url-input-wrap:focus-within {
-      border-color: #9966cc;
-      box-shadow: 0 0 0 2px color-mix(in srgb, #9966cc 32%, transparent);
+      border-color: var(--cui-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 32%, transparent);
     }
 
     .inline-url-tool {
@@ -912,8 +905,8 @@
       gap: 0.75rem;
       padding: 0.85rem;
       border-radius: var(--cui-radius-control);
-      border: 1px solid color-mix(in srgb, #9966cc 32%, var(--cui-line));
-      background: color-mix(in srgb, #9966cc 6%, var(--cui-surface-1));
+      border: 1px solid color-mix(in srgb, var(--cui-primary) 32%, var(--cui-line));
+      background: color-mix(in srgb, var(--cui-primary) 6%, var(--cui-surface-1));
     }
 
     .preview-head {
@@ -959,7 +952,7 @@
     .preview-advisory {
       padding: 0.6rem 0.75rem;
       border-radius: var(--cui-radius-sm);
-      border: 1px solid color-mix(in srgb, #9966cc 28%, var(--cui-line));
+      border: 1px solid color-mix(in srgb, var(--cui-primary) 28%, var(--cui-line));
       background: var(--cui-surface-2);
       font-size: var(--cui-text-xs);
       color: var(--cui-text-secondary);
@@ -986,9 +979,9 @@
       height: 32px;
       padding: 0 0.7rem;
       border-radius: var(--cui-radius-control);
-      border: 1px solid color-mix(in srgb, #9966cc 34%, var(--cui-line));
+      border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
       background: var(--cui-surface-0);
-      color: #9966cc;
+      color: var(--cui-primary);
       font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
       text-decoration: none;
       align-self: flex-start;

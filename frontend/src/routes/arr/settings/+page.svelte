@@ -1133,7 +1133,7 @@
     justify-content: flex-end;
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .arr-settings-hub {
       padding-bottom: calc(
         var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +

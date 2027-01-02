@@ -222,7 +222,7 @@
   const tableSlots = $derived(
     sortedRows.length === 0
       ? 0
-      : totalPages > 1
+      : true
         ? pageSize
         : Math.min(pageSize, sortedRows.length),
   );
@@ -1339,7 +1339,7 @@
   <div class="toolbar" role="toolbar" aria-label="Dubbing queue filters and controls">
     <h2 id="dubbing-queue-heading" class="sr-only">Dubbing Queue</h2>
 
-    <div class="toolbar-filters">
+    <div class="toolbar-row">
       <div class="pill-group u019" role="group" aria-label="Filter dubbing queue by status">
         {#each STATUS_OPTIONS as opt (opt.id)}
           {@const count = view.counts[opt.id]}
@@ -1361,40 +1361,8 @@
         {/each}
       </div>
 
-      <div class="source-pills" role="group" aria-label="Filter dubbing queue by source">
-        {#each SOURCE_OPTIONS as opt (opt.id)}
-          <button
-            type="button"
-            class="source-pill"
-            class:active={sourceFilter === opt.id}
-            aria-pressed={sourceFilter === opt.id}
-            onclick={() => (sourceFilter = opt.id)}
-          >
-            <span>{opt.label}</span>
-            <span class="pill-count">{sourceCounts[opt.id]}</span>
-          </button>
-        {/each}
-      </div>
-
-      <div class="source-pills" role="group" aria-label="Filter dubbing queue by job type">
-        {#each TYPE_OPTIONS as opt (opt.id)}
-          <button
-            type="button"
-            class="source-pill"
-            class:active={typeFilter === opt.id}
-            aria-pressed={typeFilter === opt.id}
-            onclick={() => (typeFilter = opt.id)}
-          >
-            <span>{opt.label}</span>
-            <span class="pill-count">{typeCounts[opt.id]}</span>
-          </button>
-        {/each}
-      </div>
-    </div>
-
-    <div class="toolbar-actions">
       <div class="search">
-        <Search size={15} aria-hidden="true" />
+        <Search size={14} aria-hidden="true" />
         <input
           type="search"
           placeholder="Search title, file, job ID…"
@@ -1413,65 +1381,101 @@
           </button>
         {/if}
       </div>
+    </div>
 
-      {#if hasActiveFilters}
-        <Button variant="ghost" size="sm" onclick={resetFilters} title="Reset all active filters">
-          <FunnelX size={14} aria-hidden="true" /> Reset
-        </Button>
-      {/if}
+    <div class="toolbar-row toolbar-row--secondary">
+      <div class="toolbar-facets">
+        <div class="source-pills" role="group" aria-label="Filter dubbing queue by source">
+          {#each SOURCE_OPTIONS as opt (opt.id)}
+            <button
+              type="button"
+              class="source-pill"
+              class:active={sourceFilter === opt.id}
+              aria-pressed={sourceFilter === opt.id}
+              onclick={() => (sourceFilter = opt.id)}
+            >
+              <span>{opt.label}</span>
+              <span class="pill-count">{sourceCounts[opt.id]}</span>
+            </button>
+          {/each}
+        </div>
 
-      <Button
-        variant={sortBy === 'queue_order' ? 'secondary' : 'ghost'}
-        size="sm"
-        onclick={() => toggleSort('queue_order')}
-        title="Sort by persisted queue_order (next-claim priority)"
-      >
-        <GripVertical size={13} aria-hidden="true" /> Order
-      </Button>
+        <div class="source-pills" role="group" aria-label="Filter dubbing queue by job type">
+          {#each TYPE_OPTIONS as opt (opt.id)}
+            <button
+              type="button"
+              class="source-pill"
+              class:active={typeFilter === opt.id}
+              aria-pressed={typeFilter === opt.id}
+              onclick={() => (typeFilter = opt.id)}
+            >
+              <span>{opt.label}</span>
+              <span class="pill-count">{typeCounts[opt.id]}</span>
+            </button>
+          {/each}
+        </div>
 
-      {#if !readOnly && onBulkAction}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={bulkBusy || allPausableCount === 0}
-          onclick={handleGlobalPauseAll}
-          title="Cooperatively pause all active and waiting jobs"
-        >
-          <Pause size={13} aria-hidden="true" /> Pause All
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={bulkBusy || allResumableCount === 0}
-          onclick={handleGlobalResumeAll}
-          title="Resume all paused jobs"
-        >
-          <Play size={13} aria-hidden="true" /> Resume All
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={bulkBusy || view.counts.completed === 0}
-          onclick={handleGlobalCleanCompleted}
-          title="Clean completed jobs from the queue"
-        >
-          <Sparkles size={13} aria-hidden="true" /> Clean Completed
-        </Button>
-      {/if}
+        {#if hasActiveFilters}
+          <Button variant="ghost" size="sm" onclick={resetFilters} title="Reset all active filters">
+            <FunnelX size={13} aria-hidden="true" /> Reset
+          </Button>
+        {/if}
+      </div>
 
-      {#if hasMultiJobBatches}
+      <div class="toolbar-actions">
         <Button
-          variant="secondary"
+          variant={sortBy === 'queue_order' ? 'secondary' : 'ghost'}
           size="sm"
-          onclick={() => (allExpanded ? onCollapseAll() : onExpandAll())}
+          onclick={() => toggleSort('queue_order')}
+          title="Sort by persisted queue_order (next-claim priority)"
         >
-          {#if allExpanded}
-            <ChevronsDownUp size={14} aria-hidden="true" /> Collapse All
-          {:else}
-            <ChevronsUpDown size={14} aria-hidden="true" /> Expand All
-          {/if}
+          <GripVertical size={13} aria-hidden="true" /> Order
         </Button>
-      {/if}
+
+        {#if !readOnly && onBulkAction}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={bulkBusy || allPausableCount === 0}
+            onclick={handleGlobalPauseAll}
+            title="Cooperatively pause all active and waiting jobs"
+          >
+            <Pause size={13} aria-hidden="true" /> Pause All
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={bulkBusy || allResumableCount === 0}
+            onclick={handleGlobalResumeAll}
+            title="Resume all paused jobs"
+          >
+            <Play size={13} aria-hidden="true" /> Resume All
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={bulkBusy || view.counts.completed === 0}
+            onclick={handleGlobalCleanCompleted}
+            title="Clean completed jobs from the queue"
+          >
+            <Sparkles size={13} aria-hidden="true" /> Clean Completed
+          </Button>
+        {/if}
+
+        {#if hasMultiJobBatches}
+          <Button
+            variant="secondary"
+            size="sm"
+            onclick={() => (allExpanded ? onCollapseAll() : onExpandAll())}
+          >
+            {#if allExpanded}
+              <ChevronsDownUp size={13} aria-hidden="true" /> Collapse All
+            {:else}
+              <ChevronsUpDown size={13} aria-hidden="true" /> Expand All
+            {/if}
+          </Button>
+        {/if}
+      </div>
     </div>
   </div>
 
@@ -1497,7 +1501,7 @@
               />
             </th>
           {/if}
-          <th style="width:29%;" aria-sort={getAriaSort('label')}>
+          <th style="width:34%;" aria-sort={getAriaSort('label')}>
             <button type="button" class="sort-button" onclick={() => toggleSort('label')}>
               <span class="th-label">Media / Job</span>
               {@render sortIcon('label')}
@@ -1509,13 +1513,13 @@
               {@render sortIcon('status')}
             </button>
           </th>
-          <th style="width:15.5%;" aria-sort={getAriaSort('progress')}>
+          <th style="width:23.5%;" aria-sort={getAriaSort('progress')}>
             <button type="button" class="sort-button" onclick={() => toggleSort('progress')}>
               <span class="th-label">Stage &amp; Progress</span>
               {@render sortIcon('progress')}
             </button>
           </th>
-          <th style="width:9%;" class="num-th" aria-sort={getAriaSort('credits')}>
+          <th style="width:6.5%;" class="num-th" aria-sort={getAriaSort('credits')}>
             <button
               type="button"
               class="sort-button sort-button--num"
@@ -1525,7 +1529,7 @@
               {@render sortIcon('credits')}
             </button>
           </th>
-          <th style="width:9%;" class="num-th" aria-sort={getAriaSort('updated')}>
+          <th style="width:7.5%;" class="num-th" aria-sort={getAriaSort('updated')}>
             <button
               type="button"
               class="sort-button sort-button--num"
@@ -1535,7 +1539,7 @@
               {@render sortIcon('updated')}
             </button>
           </th>
-          <th style="width:24%;" class="num-th">
+          <th style="width:16%;" class="num-th">
             <div class="th-content th-content--num"><span class="th-label">Actions</span></div>
           </th>
         </tr>

@@ -41,9 +41,9 @@ export type SortColumn =
 export type SortDirection = 'asc' | 'desc';
 export type PaginationItem = number | '...';
 
-export const PAGE_SIZE_OPTIONS = [8, 16, 25, 50] as const;
-export const DOWNLOAD_PAGE_SIZE_DEFAULT = 9;
-export const DOWNLOAD_PAGE_SIZE_OPTIONS = [9, 18, 27, 50] as const;
+export const PAGE_SIZE_OPTIONS = [12, 18, 24, 50] as const;
+export const DOWNLOAD_PAGE_SIZE_DEFAULT = 12;
+export const DOWNLOAD_PAGE_SIZE_OPTIONS = [12, 18, 24, 50] as const;
 
 export interface SourceCounts {
   all: number;
@@ -61,6 +61,8 @@ export interface BatchGroup {
   subItems?: BatchSubItem[];
   itemSummaryLabel?: string;
   downloads: DownloadTask[];
+  /** Acquisition actions must not target a pack when only its individual files matched. */
+  actionTaskIds?: string[];
   /** Total count from the API (or unique member tasks) */
   totalItems: number;
   totalSize: number;
@@ -71,6 +73,7 @@ export interface BatchGroup {
   activeCount: number;
   completedCount: number;
   failedCount: number;
+  cancelledCount?: number;
   pausedCount: number;
   queuedCount: number;
   createdAt: string;
@@ -78,7 +81,7 @@ export interface BatchGroup {
 
 export type DisplayRow =
   | { id: string; kind: 'batch'; group: BatchGroup }
-  | { id: string; kind: 'download'; download: DownloadTask; subItems?: BatchSubItem[] };
+  | { id: string; kind: 'download'; download: DownloadTask; showJob?: boolean; subItems?: BatchSubItem[] };
 
 export interface BatchStatus {
   state: string;
@@ -171,7 +174,7 @@ export function downloadRowStatusColor(state: string): string {
   if (s === 'QUEUED' || s === 'WAITING') return 'var(--cui-info)';
   if (s === 'PAUSED') return 'var(--cui-warning)';
   if (s === 'COMPLETED' || s === 'IMPORTED' || s === 'SEEDING') return 'var(--cui-success)';
-  if (s === 'CANCELLED' || s === 'SKIPPED') return 'var(--cui-text-tertiary)';
+  if (s === 'CANCELLED' || s === 'SKIPPED' || s === 'UNTRACKED') return 'var(--cui-text-tertiary)';
   return 'var(--cui-primary)';
 }
 
@@ -616,54 +619,6 @@ export function buildBatchGroups(
   return { groups };
 }
 
-export function filterBatchGroups(
-  groups: BatchGroup[],
-  query: string,
-  statusFilter: StatusFilter,
-): BatchGroup[] {
-  let list = groups;
-  if (query.trim()) {
-    const q = query.toLowerCase();
-    list = list.filter(
-      (group) =>
-        group.batchName.toLowerCase().includes(q) ||
-        group.downloads.some(
-          (task) =>
-            task.filename.toLowerCase().includes(q) ||
-            task.id.toLowerCase().includes(q) ||
-            (task.tmdb_title?.toLowerCase().includes(q) ?? false),
-        ) ||
-        (group.subItems?.some(
-          (sub) =>
-            sub.label.toLowerCase().includes(q) ||
-            (sub.sublabel?.toLowerCase().includes(q) ?? false),
-        ) ??
-          false) ||
-        (group.seasons?.some(
-          (season) =>
-            season.label.toLowerCase().includes(q) ||
-            season.episodes.some(
-              (ep) =>
-                ep.label.toLowerCase().includes(q) ||
-                (ep.sublabel?.toLowerCase().includes(q) ?? false),
-            ),
-        ) ??
-          false),
-    );
-  }
-  if (statusFilter === 'ALL') return list;
-  return list.filter((group) => {
-    if (statusFilter === 'DOWNLOADING') return group.activeCount > 0;
-    if (statusFilter === 'PAUSED')
-      return group.pausedCount > 0 && group.completedCount < group.totalItems;
-    if (statusFilter === 'COMPLETED') return group.completedCount > 0;
-    if (statusFilter === 'FAILED') return group.failedCount > 0;
-    if (statusFilter === 'QUEUED') return group.queuedCount > 0;
-    if (statusFilter === 'CANCELLED')
-      return group.downloads.some((task) => task.state === 'CANCELLED');
-    return false;
-  });
-}
 
 /**
  * Resolve the authoritative row order from /api/downloads/batches into renderable rows.
@@ -701,13 +656,14 @@ export function buildDisplayRows(
 
 type BatchCounts = Pick<
   BatchGroup,
-  'activeCount' | 'completedCount' | 'failedCount' | 'pausedCount' | 'queuedCount' | 'totalItems'
+  'activeCount' | 'completedCount' | 'failedCount' | 'cancelledCount' | 'pausedCount' | 'queuedCount' | 'totalItems'
 >;
 
 /** Aggregate state of a batch; more than one non-empty bucket reports `MIXED`. */
 export function getBatchStatus(group: BatchCounts): BatchStatus {
   const bucketCount = [
     group.failedCount > 0 ? 1 : 0,
+    group.cancelledCount ? 1 : 0,
     group.activeCount > 0 ? 1 : 0,
     group.pausedCount > 0 ? 1 : 0,
     group.queuedCount > 0 ? 1 : 0,
@@ -728,6 +684,7 @@ export function getBatchStatus(group: BatchCounts): BatchStatus {
     icon: getStateIcon(state),
   });
   if (group.failedCount > 0) return single('FAILED');
+  if (group.cancelledCount) return single('CANCELLED');
   if (group.activeCount > 0) return single('DOWNLOADING');
   if (group.pausedCount > 0 && group.completedCount < group.totalItems) return single('PAUSED');
   if (group.queuedCount > 0) return single('QUEUED');

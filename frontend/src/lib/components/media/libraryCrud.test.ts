@@ -728,7 +728,8 @@ describe('LibraryTitleController live Sonarr / Radarr CRUD', () => {
     expect(librarySeriesPageSrc).toContain('season-accordion');
     expect(librarySeriesPageSrc).toContain('episode-list');
     expect(librarySeriesPageSrc).toContain('episode-row');
-    expect(libraryMoviePageSrc).toContain('MediaTracksBadges');
+    expect(libraryMoviePageSrc).toContain('Watch readiness');
+    expect(libraryMoviePageSrc).toContain('readiness-grid');
     expect(moviePageSrc).toContain('detail-sidebar');
 
     // 4. Trailer icon button lives in hero; action panels show Not in Library or Manage

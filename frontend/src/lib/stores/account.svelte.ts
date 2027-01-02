@@ -40,7 +40,7 @@ class AccountStore {
      *  Returns false if rank is empty (never verified via refresh). */
     get isVip() {
         const acc = this.primary;
-        if (!acc) return false;
+        if (!acc?.is_active) return false;
         const rank = (acc.rank || '').toUpperCase().trim();
         if (!rank) return false; // empty = unverified, treat as non-VIP
         return rank === 'VIP' || rank === 'PREMIUM' || rank === 'VIP ACCOUNT';
@@ -54,6 +54,8 @@ class AccountStore {
 
             return {
                 email: account.email,
+                instance_id: account.instance_id,
+                last_check: account.last_check,
                 rank: account.rank || 'UNVERIFIED',
                 expiry: expiry > 0 ? formatExpiry(expiry) : 'N/A',
                 quotaPercent: getQuotaPercentage(used, total),

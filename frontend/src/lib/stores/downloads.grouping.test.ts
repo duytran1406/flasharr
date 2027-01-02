@@ -313,13 +313,13 @@ describe('groupRows', () => {
     expect(result.rows[1]!.kind).toBe('download');
   });
 
-  it('uses earliest created_at for batch', () => {
+  it('uses latest created_at for batch', () => {
     const tasks = [
       task({ id: 't-1', batch_id: 'b-1', batch_name: 'B', created_at: '2026-01-02T00:00:00.000Z' }),
       task({ id: 't-2', batch_id: 'b-1', batch_name: 'B', created_at: '2026-01-01T00:00:00.000Z' }),
     ];
     const result = groupRows(tasks);
-    expect(result.batches[0]!.created_at).toBe('2026-01-01T00:00:00.000Z');
+    expect(result.batches[0]!.created_at).toBe('2026-01-02T00:00:00.000Z');
   });
 
   it('picks FAILED aggregate state when any member is failed', () => {

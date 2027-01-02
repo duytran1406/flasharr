@@ -396,6 +396,27 @@ All `/api/arr/*` endpoints accept an optional `?library=radarr` or `?library=son
 
 Inspects pure-Rust `MediaProbe` container stream headers (`Matroska`/`WebM`/`MP4`/`MPEG-TS`/`AVI`) and searches, ranks, and downloads Vietnamese (`vi`) and English (`en`) `.srt`/`.ass` sidecar subtitles via `OpenSubtitles`, `Subdl`, and zero-key `Podnapisi`.
 
+### Connect External Bazarr to Sonarr-lite and Radarr-lite
+
+Flasharr provides a read-only Sonarr/Radarr REST subset for Bazarr (contract checked against [Bazarr v1.6.3](https://github.com/morpheus65535/bazarr/tree/v1.6.3/bazarr)). Bazarr reads Flasharr's embedded Library directly; no separate Sonarr or Radarr is required. Keep the existing **Bazarr provider** in Flasharr for the reverse direction (subtitle search/download).
+
+1. As a Flasharr admin, call `POST /api/arr/bazarr/key` with your Flasharr session or `X-Api-Key` header. Copy the returned `api_key` into Bazarr only. This creates or rotates a separate read token. `DELETE /api/arr/bazarr/key` revokes it. Builtin or hybrid Flasharr auth mode required.
+2. In Bazarr, set both integrations to the Flasharr host and port (e.g. `192.168.1.112`, `8686`). Use these **Base URL** values and the same read token in both **API Key** fields:
+
+   | Bazarr settings | Base URL |
+   |---|---|
+   | Sonarr | `/api/arr/sonarr` |
+   | Radarr | `/api/arr/radarr` |
+
+   Run **Test**, then save. Use a private network or TLS. Bazarr's native client passes its scoped token as `apikey`; redact query strings from intermediary access logs. The Flasharr admin key is not accepted by these catalog endpoints.
+3. Mount the same media in Bazarr. If the paths differ, add a path mapping for each root, e.g. `/data/media/tv` and `/data/media/movies`. Bazarr needs read access to the video and write access to its directory to save subtitles. Flasharr supplies paths, not video files.
+4. Leave **Sync Only Monitored** off for catalogs that include unmonitored titles. In Bazarr **System → Tasks**, run **Sync with Sonarr** and **Sync with Radarr**. Assign the desired subtitle language profile (e.g. Vietnamese and English), enable Subsource, then try Manual Search on an imported episode. Ongoing updates use Bazarr's scheduled REST sync, not SignalR. If both integrations use Flasharr, `NO_SIGNALR=true` disables unnecessary hub reconnects.
+
+`GET /api/v3/history` under either compatibility base returns an empty grab-history page. Bazarr can continue subtitle search when no `nzbInfoUrl` is available; this is not the Flasharr activity history.
+
+> [!WARNING]
+> Back up Bazarr before replacing an existing Sonarr/Radarr source. Bazarr can remove entries absent from the new catalog or associate old records with different IDs. Verify in a separate Bazarr instance if the previous catalog must be preserved.
+
 ### Inspect File Streams & Linked Subtitles
 
 **`GET /api/subtitles/file/:file_id`**

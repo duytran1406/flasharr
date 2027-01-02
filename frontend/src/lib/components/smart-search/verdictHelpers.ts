@@ -163,6 +163,22 @@ export function classifyDeliveryTier(
     String(file.origin_provider ?? file.provider ?? file.origin_indexer ?? ''),
   );
 
+  if (src === 'stream' || file.delivery_kind === 'hls_stream' || file.delivery_kind === 'direct_stream') {
+    const isHls = file.delivery_kind === 'hls_stream';
+    return {
+      tier: 'direct-http',
+      badge: isHls ? 'HLS → MKV' : 'Direct Stream',
+      shortLabel: isHls ? 'HLS Stream' : 'Direct Stream',
+      hint: isHls
+        ? 'Downloads HLS segments in parallel and remuxes losslessly to MKV'
+        : 'Downloads directly over HTTP with upstream stream headers',
+      tone: isHls ? 'purple' : 'cyan',
+      isInstant: true,
+      lowSeeders: false,
+      providerBadge: null,
+    };
+  }
+
   if (tierSlug === 'fshare_vip' || src === 'fshare') {
     return {
       tier: 'fshare-vip',

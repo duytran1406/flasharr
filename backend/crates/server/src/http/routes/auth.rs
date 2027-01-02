@@ -141,7 +141,7 @@ pub async fn rotate_api_key(
     }))
 }
 
-fn require_admin(user: &SessionUser) -> Result<(), ApiError> {
+pub(super) fn require_admin(user: &SessionUser) -> Result<(), ApiError> {
     if user.role != UserRole::Admin {
         return Err(ApiError::forbidden("Administrator access is required."));
     }

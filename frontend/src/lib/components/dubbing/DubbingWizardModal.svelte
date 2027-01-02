@@ -1,13 +1,16 @@
 <script lang="ts">
   import './DubbingWizardModal.css';
+  import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import {
     AlertTriangle,
     ArrowLeft,
     ArrowRight,
     Captions,
+    Check,
     Film,
     HardDrive,
+    Languages,
     Play,
     Settings2,
     SlidersHorizontal,
@@ -15,10 +18,13 @@
   } from 'lucide-svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
+  import LucianSwitch from '$lib/components/ui/LucianSwitch.svelte';
   import {
+    evolveDubbingTitle,
     fetchDubbingCapabilities,
     fetchDubbingHealth,
     fetchDubbingSettings,
+    fetchDubbingTitleSubtitles,
     fetchDubbingVoices,
     formatDubbingApiError,
     generateClientRequestId,
@@ -32,24 +38,26 @@
     wizardInferGenre,
     wizardPreflight,
     type DubbingCapabilitiesResponse,
+    type DubbingHandoverItemDto,
     type DubbingHealthResponse,
     type DubbingRuntimeSettings,
     type DubbingVoice,
     type IntroOutroPolicy,
     type OnItemErrorPolicy,
     type SeriesBibleCharacter,
+    type TitleSubtitleArchiveItem,
     type UnknownFallbackStrategy,
     type WizardCastingCharacter,
     type WizardInferGenreResponse,
     type WizardPreflightItemResult,
   } from '$lib/api/dubbing';
   import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
+  import TitleBibleStatusPill from './TitleBibleStatusPill.svelte';
   import { dubbingStore } from '$lib/stores/dubbing.svelte';
   import { toasts } from '$lib/stores/toasts';
   import DubbingAdvancedSettingsModal from './DubbingAdvancedSettingsModal.svelte';
   import DubbingBibleStep from './DubbingBibleStep.svelte';
   import DubbingCastingGrid from './DubbingCastingGrid.svelte';
-  import DubbingJobModal from './DubbingJobModal.svelte';
   import DubbingRuntimeSettingsModal from './DubbingRuntimeSettingsModal.svelte';
   import type { SeriesBibleCharacterDraft } from './DubbingVoicePicker.svelte';
   import LucianSubtitleWaterfall from './lucian/LucianSubtitleWaterfall.svelte';
@@ -85,10 +93,10 @@
   } from './dubbingWizardHelpers';
 
   const WIZARD_STEPS = [
-    { id: 'media', label: 'Media & Preflight' },
-    { id: 'casting', label: 'Casting' },
-    { id: 'bible', label: 'Bible & Glossaries' },
-    { id: 'launch', label: 'Output & Launch' },
+    { id: 'context', label: 'Context & Bible' },
+    { id: 'subtitles', label: 'Subtitles' },
+    { id: 'casting', label: 'Dub: Casting (Optional)' },
+    { id: 'launch', label: 'Dub: Launch (Optional)' },
   ] as const;
 
   const uid = $props.id();
@@ -157,6 +165,9 @@
   let characterDrafts = $state<Record<string, SeriesBibleCharacterDraft>>({});
   let bibleSaving = $state(false);
   let bibleRegenerating = $state(false);
+  let bibleEvolving = $state(false);
+  let bibleStepLoaded = $state(false);
+  let titleSubtitles = $state<TitleSubtitleArchiveItem[]>([]);
 
   // Output & Launch
   let publishMode = $state<PublishMode>('auto');
@@ -197,20 +208,47 @@
     export_stage_compare_mkv: false,
   });
 
-  // Sub-modals
+  // Sub-modals (Subtitle Hub & Job Tracker are owned by +layout.svelte via dubbingStore.activeSurface)
   let globalDefaultsOpen = $state(false);
-  let subtitleModalOpen = $state(false);
+  let selectedSubtitleItemPath = $state<string | null>(null);
 
   let lastSessionRevision = -1;
+  let lastSubtitleReturnRev = 0;
 
-  const isTracker = $derived(dubbingStore.uiMode === 'tracker');
-  const open = $derived(dubbingStore.modalOpen && !isTracker);
+  const wizardSessionActive = $derived(dubbingStore.modalOpen && dubbingStore.uiMode !== 'tracker');
+  const wizardModalVisible = $derived(dubbingStore.activeSurface === 'wizard');
   const context = $derived(dubbingStore.context);
   const items = $derived(context?.items ?? []);
   const isSingleItem = $derived(
     context?.scope === 'movie' || context?.scope === 'episode' || items.length === 1,
   );
   const singleItem = $derived(items[0] ?? null);
+  const activeSubItem = $derived.by(() => {
+    if (isSingleItem) return singleItem;
+    if (selectedSubtitleItemPath) {
+      const found = items.find((i) => i.canonical_path === selectedSubtitleItemPath);
+      if (found) return found;
+    }
+    const missingVi = items.find((i) => {
+      const pf = preflightByPath[i.canonical_path];
+      return pf && !pf.has_vi_sub;
+    });
+    return missingVi ?? items[0] ?? null;
+  });
+  const resolvedBibleScopeKey = $derived(
+    context ? deriveSeriesBibleScopeKey(context, preflightScopeKey) : null,
+  );
+  const seasonMissingViEpisodes = $derived(
+    items
+      .filter((item) => getEpisodeViSubStatus(item) === 'Missing')
+      .map((item) => ({
+        fileId: item.library_file_id,
+        canonicalPath: item.canonical_path,
+        season: item.season_number ?? null,
+        episode: item.episode_number ?? null,
+        label: item.label,
+      })),
+  );
   const singlePreflight = $derived(
     singleItem ? (preflightByPath[singleItem.canonical_path] ?? null) : null,
   );
@@ -446,7 +484,7 @@
     creditBalance = null;
     bootstrapError = '';
     globalDefaultsOpen = false;
-    subtitleModalOpen = false;
+    selectedSubtitleItemPath = null;
     savedMultiVoiceSeedVc = null;
   }
 
@@ -846,12 +884,169 @@
     }
   }
 
+  function getEpisodeViSubStatus(
+    item: DubbingHandoverItemDto,
+  ): 'Sidecar' | 'Embedded' | 'Archived' | 'Missing' {
+    const info = preflightByPath[item.canonical_path] as
+      | (WizardPreflightItemResult & { has_vi_sidecar?: boolean; sidecar_vi?: boolean })
+      | undefined;
+    if (info?.has_vi_sidecar || info?.sidecar_vi) return 'Sidecar';
+    const embedded = item.subtitle_tracks?.length
+      ? item.subtitle_tracks
+      : (info?.embedded_subtitles ?? []);
+    const hasEmbeddedVi = embedded.some((t) =>
+      ['vi', 'vie', 'vietnamese'].includes(String(t.language ?? '').trim().toLowerCase()),
+    );
+    if (hasEmbeddedVi) return 'Embedded';
+    const epTag =
+      item.season_number != null && item.episode_number != null
+        ? `s${String(item.season_number).padStart(2, '0')}e${String(item.episode_number).padStart(2, '0')}`
+        : null;
+    if (
+      epTag &&
+      titleSubtitles.some(
+        (s) =>
+          String(s.lang ?? '').toLowerCase() === 'vi' &&
+          String(s.episode_key ?? '').toLowerCase().includes(epTag),
+      )
+    ) {
+      return 'Archived';
+    }
+    return 'Missing';
+  }
+
+  async function loadTitleSubtitlesContext() {
+    const sk = resolvedBibleScopeKey;
+    if (!sk) return;
+    try {
+      const res = await fetchDubbingTitleSubtitles(sk);
+      titleSubtitles = Array.isArray(res.subtitles) ? res.subtitles : [];
+    } catch {
+      titleSubtitles = [];
+    }
+  }
+
+  async function loadBibleForStep2(sessionRev = lastSessionRevision) {
+    const ctx = context;
+    if (!ctx) return;
+    const sk = deriveSeriesBibleScopeKey(ctx, preflightScopeKey);
+    if (!sk) return;
+    const [bibleRes] = await Promise.allSettled([
+      getSeriesBible(sk),
+      loadTitleSubtitlesContext(),
+    ]);
+    if (sessionRev !== lastSessionRevision) return;
+
+    if (bibleRes.status === 'fulfilled' && bibleRes.value?.exists === true) {
+      // Decision #3 (existing title): 0-token cache immediately; user decides whether to click Evolve (+M new)
+      applySeriesBibleRecord(bibleRes.value);
+      seriesBibleFromCache = true;
+      seriesBibleTokensUsed = 0;
+      bibleStepLoaded = true;
+      return;
+    }
+
+    // Decision #3 (new title): automatic Subtitle-First Init (local + Flasharr -> fallback TMDB)
+    if (!bibleStepLoaded) {
+      bibleStepLoaded = true;
+      bibleEvolving = true;
+      try {
+        await evolveDubbingTitle(sk, {
+          use_flasharr: true,
+          include_approved_generated: true,
+        });
+        const refreshed = await getSeriesBible(sk);
+        if (sessionRev === lastSessionRevision && refreshed?.exists) {
+          applySeriesBibleRecord(refreshed);
+        }
+        await loadTitleSubtitlesContext();
+      } catch {
+        // Fallback to TMDB casting/bible init if no subtitles or Dubarr evolve unavailable
+        void loadCastingOnDemand(false, sessionRev);
+      } finally {
+        if (sessionRev === lastSessionRevision) bibleEvolving = false;
+      }
+    }
+  }
+
+  async function handleEvolveSeriesBible() {
+    const sk = resolvedBibleScopeKey;
+    if (!sk || bibleEvolving) return;
+    bibleEvolving = true;
+    try {
+      const res = await evolveDubbingTitle(sk, {
+        use_flasharr: true,
+        include_approved_generated: true,
+      });
+      if (res.cooldown_active) {
+        toasts.info('Series Bible cooldown is currently active.');
+      } else {
+        toasts.success(`Evolved Series Bible (${res.mined_count ?? 0} VI episodes).`);
+      }
+      const refreshed = await getSeriesBible(sk);
+      if (refreshed?.exists) applySeriesBibleRecord(refreshed);
+      await loadTitleSubtitlesContext();
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Failed to evolve Series Bible.'));
+    } finally {
+      bibleEvolving = false;
+    }
+  }
+
+  function openSubtitleHandover(target?: DubbingHandoverItemDto | null) {
+    const active = target ?? singleItem;
+    dubbingStore.openSubtitleHub(
+      {
+        title: context?.title ?? 'Subtitles',
+        fileId: active?.library_file_id ?? null,
+        movieId: active?.library_movie_id ?? null,
+        tmdbId: active?.tmdb_id ?? null,
+        seriesId: active?.library_series_id ?? null,
+        season: active?.season_number ?? null,
+        episode: active?.episode_number ?? null,
+        canonicalPath: active?.canonical_path ?? null,
+        mediaType: active?.media_type ?? null,
+        seasonMissingEpisodes: seasonMissingViEpisodes,
+        hasFile: Boolean(active?.canonical_path),
+      },
+      { returnToWizard: true },
+    );
+  }
+
+  // Auto-load Series Bible & genre context for Step 1 (Context & Bible) once scopeKey resolves.
+  $effect(() => {
+    const sk = resolvedBibleScopeKey;
+    if (!wizardSessionActive || dubbingStore.expanding || !sk || bibleStepLoaded || castingLoading) {
+      return;
+    }
+    const rev = lastSessionRevision;
+    untrack(() => {
+      void loadBibleForStep2(rev);
+    });
+  });
+
+  // Decision #1: auto-refresh VI sub status & Bible pill when returning from Subtitle Hub.
+  $effect(() => {
+    const rev = dubbingStore.subtitleHubReturnRevision;
+    if (rev > lastSubtitleReturnRev && wizardSessionActive) {
+      lastSubtitleReturnRev = rev;
+      untrack(() => {
+        void Promise.allSettled([
+          runPreflight(enableSegmentDbLookup),
+          loadTitleSubtitlesContext(),
+        ]);
+      });
+    }
+  });
+
   // Full clean reset on every new sessionRevision.
   $effect(() => {
     const rev = dubbingStore.sessionRevision;
-    if (!open || dubbingStore.expanding || rev === lastSessionRevision) return;
+    if (!wizardSessionActive || dubbingStore.expanding || rev === lastSessionRevision) return;
     lastSessionRevision = rev;
     resetAllSessionState();
+    bibleStepLoaded = false;
+    titleSubtitles = [];
 
     if (context?.items?.length === 1 && context.items[0].audio_tracks?.length) {
       sourceAudioTrackId = context.items[0].audio_tracks[0].index;
@@ -860,15 +1055,28 @@
       selectedPaths = new Set(context.items.map((item) => item.canonical_path));
     }
 
-    void Promise.allSettled([loadBootstrapData(rev), runPreflight(true, rev)]);
+    void Promise.allSettled([
+      loadBootstrapData(rev),
+      runPreflight(true, rev),
+      loadTitleSubtitlesContext(),
+    ]);
   });
 
   function goToStep(nextIndex: number) {
     const clamped = Math.max(0, Math.min(WIZARD_STEPS.length - 1, nextIndex));
     stepIndex = clamped;
-    if (clamped === 1 || clamped === 2) {
+    if (clamped === 0) {
+      if (!bibleStepLoaded && !castingLoading) {
+        void loadBibleForStep2();
+      }
+    } else if (clamped === 1) {
+      void loadTitleSubtitlesContext();
+      if (!selectedSubtitleItemPath && activeSubItem) {
+        selectedSubtitleItemPath = activeSubItem.canonical_path;
+      }
+    } else if (clamped === 2) {
       void loadVoicesOnDemand(false);
-      if (voiceMode === 'multi_voice' || clamped === 2) {
+      if (voiceMode === 'multi_voice') {
         void loadCastingOnDemand(false);
       }
     }
@@ -1013,28 +1221,19 @@
   }
 </script>
 
-{#if isTracker}
-  <DubbingJobModal
-    open={dubbingStore.modalOpen}
-    onBackToWizard={() => {
-      dubbingStore.resumedExisting = false;
-      dubbingStore.modalMode = 'wizard';
-    }}
-    onClose={() => dubbingStore.closeModal()}
-  />
-{:else}
   <Modal
-    {open}
+    open={wizardModalVisible}
     onClose={() => dubbingStore.closeModal()}
     size="xl"
     noPad
     accent="var(--cui-primary)"
-    ariaLabel="Dubbing Setup"
+    ariaLabel="Localization Setup"
   >
     {#snippet header()}
       <div class="dw-header">
         <div class="dw-title-row">
-          <h2 class="dw-title">{context?.title ?? 'Dubbing Setup'}</h2>
+          <Languages size={17} class="dw-title-icon" aria-hidden="true" />
+          <h2 class="dw-title">{context?.title ?? 'Localization'}</h2>
           <Badge tone="info" size="xs" mono>{scopeLabel}</Badge>
           {#if flasharrAutoDubEnabled !== null}
             <Badge tone={flasharrAutoDubEnabled ? 'success' : 'neutral'} size="xs">
@@ -1106,7 +1305,7 @@
           current={stepIndex}
           frameless
           hideFooter
-          ariaLabel="Dubbing wizard steps"
+          ariaLabel="Localization wizard steps"
           canSelectStep={(idx) => idx === 0 || canAdvanceFromStep0}
           onstepchange={(idx) => goToStep(idx)}
         >
@@ -1200,11 +1399,21 @@
                       <button
                         type="button"
                         class="dw-strip-link"
-                        onclick={() => (subtitleModalOpen = true)}
+                        onclick={() => openSubtitleHandover(singleItem)}
                       >
                         <Captions size={12} aria-hidden="true" />
-                        Find Subtitles
+                        Find / Generate Subtitles
                       </button>
+                    {/if}
+                    {#if resolvedBibleScopeKey}
+                      <TitleBibleStatusPill
+                        scopeKey={resolvedBibleScopeKey}
+                        bible={seriesBibleExists ? { glossary: seriesBibleGlossary } : null}
+                        subtitles={titleSubtitles}
+                        evolving={bibleEvolving}
+                        compact
+                        onEvolve={handleEvolveSeriesBible}
+                      />
                     {/if}
                   </div>
                 </div>
@@ -1239,16 +1448,26 @@
                     {@const checked = selectedPaths.has(item.canonical_path)}
                     {@const info = preflightByPath[item.canonical_path]}
                     {@const dubbed = isDubbedStatus(info?.dub_status)}
-                    <label class="dw-item-row" class:is-checked={checked}>
-                      <input
-                        type="checkbox"
-                        class="dw-checkbox"
-                        {checked}
-                        onchange={() => toggleItemSelection(item.canonical_path)}
-                      />
-                      <span class="dw-item-idx mono">{String(idx + 1).padStart(2, '0')}</span>
-                      <span class="dw-item-label">{item.label}</span>
+                    {@const viSubStatus = getEpisodeViSubStatus(item)}
+                    <div class="dw-item-row" class:is-checked={checked}>
+                      <label class="dw-item-check-area">
+                        <input
+                          type="checkbox"
+                          class="dw-checkbox"
+                          {checked}
+                          onchange={() => toggleItemSelection(item.canonical_path)}
+                        />
+                        <span class="dw-item-idx mono">{String(idx + 1).padStart(2, '0')}</span>
+                        <span class="dw-item-label">{item.label}</span>
+                      </label>
                       <span class="dw-item-badges">
+                        <Badge
+                          tone={viSubStatus === 'Missing' ? 'warning' : 'info'}
+                          size="xs"
+                          mono
+                        >
+                          VI Sub: {viSubStatus}
+                        </Badge>
                         {#if (info?.st_nlink ?? 1) > 1}
                           <Badge tone="warning" size="xs">Hardlinked</Badge>
                         {/if}
@@ -1261,8 +1480,17 @@
                         {:else}
                           <Badge tone="neutral" size="xs">Missing VI</Badge>
                         {/if}
+                        <button
+                          type="button"
+                          class="dw-strip-link"
+                          onclick={() => openSubtitleHandover(item)}
+                          data-testid={`wizard-find-sub-${idx}`}
+                        >
+                          <Captions size={11} aria-hidden="true" />
+                          Find / Generate
+                        </button>
                       </span>
-                    </label>
+                    </div>
                   {/each}
                 </div>
               {/if}
@@ -1318,19 +1546,102 @@
                   </label>
                 </section>
 
-                <section class="dw-panel">
-                  <span class="dw-kicker">Subtitle Waterfall</span>
-                  <LucianSubtitleWaterfall
-                    waterfall={subtitleWaterfall}
-                    embeddedCount={singleSubtitleTracks.length}
-                    canFindSubtitles={isSingleItem && Boolean(singleItem?.library_file_id)}
-                    onChange={(next) => (subtitleWaterfall = next)}
-                    onFindSubtitles={() => (subtitleModalOpen = true)}
-                  />
-                </section>
+
+              </div>
+              <div class="dw-bible-inline">
+              <!-- Step 2: Bible & Glossaries (BEFORE Casting — Subtitle-First Gate 0) -->
+              <DubbingBibleStep
+                scopeKey={resolvedBibleScopeKey}
+                subtitles={titleSubtitles}
+                {bibleEvolving}
+                {seriesBibleExists}
+                {seriesBibleFromCache}
+                {seriesBibleTokensUsed}
+                {tmdbMetadata}
+                {styleCategoryId}
+                {styleCategoryOptions}
+                styleGenre={engineDraft.style_genre || 'auto'}
+                {stylePresetOptions}
+                {activeStylePreset}
+                {styleGenreReason}
+                honorificHint={engineDraft.honorific_hint}
+                toneStyle={seriesBibleToneStyle}
+                glossary={seriesBibleGlossary}
+                forbiddenTerms={seriesBibleForbiddenTerms}
+                honorificPairs={seriesBibleHonorificPairs}
+                {bibleSaving}
+                {bibleRegenerating}
+                {castingLoading}
+                onStyleCategoryChange={handleStyleCategoryChange}
+                onStylePresetChange={handleStylePresetChange}
+                onHonorificHintChange={(val) => {
+                  userTouchedHonorificHint = true;
+                  engineDraft = { ...engineDraft, honorific_hint: val };
+                }}
+                onToneStyleChange={(next) => (seriesBibleToneStyle = next)}
+                onGlossaryChange={(next) => (seriesBibleGlossary = next)}
+                onForbiddenTermsChange={(next) => (seriesBibleForbiddenTerms = next)}
+                onHonorificPairsChange={(next) => (seriesBibleHonorificPairs = next)}
+                onSaveBible={() => void handleSaveSeriesBible()}
+                onRegenerateBible={() => void handleRegenerateSeriesBible()}
+                onEvolveBible={() => void handleEvolveSeriesBible()}
+              />
               </div>
             {:else if stepIndex === 1}
-              <!-- Step 2: Casting (compact grid table + avatar modal) -->
+              <!-- Step 2: Subtitles (Default / Mandatory Step — Search, Download, AI Generate, Archive) -->
+              {#if !isSingleItem && items.length > 1}
+                <div class="dw-sub-ep-bar" role="tablist" aria-label="Select episode for subtitles">
+                  {#each items as ep (ep.canonical_path)}
+                    {@const pf = preflightByPath[ep.canonical_path]}
+                    {@const hasVi = Boolean(pf?.has_vi_sub || (Array.isArray(pf?.subtitle_tracks) && pf.subtitle_tracks.some((t: { language?: string | null }) => String(t?.language || '').toLowerCase().startsWith('vi'))))}
+                    {@const isActive = activeSubItem?.canonical_path === ep.canonical_path}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      class="dw-sub-ep-chip"
+                      class:is-active={isActive}
+                      class:is-ready={hasVi}
+                      onclick={() => (selectedSubtitleItemPath = ep.canonical_path)}
+                    >
+                      <span>{ep.season_number != null && ep.episode_number != null ? `S${String(ep.season_number).padStart(2, '0')}E${String(ep.episode_number).padStart(2, '0')}` : ep.label}</span>
+                      {#if hasVi}
+                        <Check size={12} aria-hidden="true" />
+                      {/if}
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+
+              <SubtitleModal
+                embedded
+                open={wizardModalVisible}
+                onClose={() => dubbingStore.closeModal()}
+                onOpenJob={(jobId) => void dubbingStore.openJobInspector(jobId)}
+                onSubtitlesChanged={() =>
+                  void Promise.allSettled([
+                    runPreflight(enableSegmentDbLookup),
+                    loadTitleSubtitlesContext(),
+                  ])
+                }
+                title={activeSubItem?.label ?? context?.title ?? 'Subtitles'}
+                fileId={activeSubItem?.library_file_id ?? null}
+                movieId={activeSubItem?.library_movie_id ?? null}
+                tmdbId={activeSubItem?.tmdb_id ?? null}
+                seriesId={activeSubItem?.library_series_id ?? null}
+                season={activeSubItem?.season_number ?? null}
+                episode={activeSubItem?.episode_number ?? null}
+                canonicalPath={activeSubItem?.canonical_path ?? null}
+                mediaType={activeSubItem?.media_type ?? null}
+                seasonMissingEpisodes={seasonMissingViEpisodes}
+                hasFile={Boolean(activeSubItem?.canonical_path)}
+              />
+            {:else if stepIndex === 2}
+              <!-- Step 3: Dubbing Casting (Optional — inherits Bible from Step 1) -->
+              <div class="dw-optional-note">
+                <Languages size={14} aria-hidden="true" />
+                <span>Optional Vietnamese dubbing step. Go back to Step 2 and click <strong>Done (Subtitles Only)</strong> if you do not need dubbed audio.</span>
+              </div>
               <DubbingCastingGrid
                 {voiceMode}
                 {accent}
@@ -1362,40 +1673,6 @@
                 onCharacterDraftChange={handleCharacterDraftChange}
                 onUnknownFallbackChange={(s) => (unknownFallbackStrategy = s)}
                 onReloadCasting={() => void loadCastingOnDemand(true)}
-              />
-            {:else if stepIndex === 2}
-              <!-- Step 3: Bible & Glossaries -->
-              <DubbingBibleStep
-                {seriesBibleExists}
-                {seriesBibleFromCache}
-                {seriesBibleTokensUsed}
-                {tmdbMetadata}
-                {styleCategoryId}
-                {styleCategoryOptions}
-                styleGenre={engineDraft.style_genre || 'auto'}
-                {stylePresetOptions}
-                {activeStylePreset}
-                {styleGenreReason}
-                honorificHint={engineDraft.honorific_hint}
-                toneStyle={seriesBibleToneStyle}
-                glossary={seriesBibleGlossary}
-                forbiddenTerms={seriesBibleForbiddenTerms}
-                honorificPairs={seriesBibleHonorificPairs}
-                {bibleSaving}
-                {bibleRegenerating}
-                {castingLoading}
-                onStyleCategoryChange={handleStyleCategoryChange}
-                onStylePresetChange={handleStylePresetChange}
-                onHonorificHintChange={(val) => {
-                  userTouchedHonorificHint = true;
-                  engineDraft = { ...engineDraft, honorific_hint: val };
-                }}
-                onToneStyleChange={(next) => (seriesBibleToneStyle = next)}
-                onGlossaryChange={(next) => (seriesBibleGlossary = next)}
-                onForbiddenTermsChange={(next) => (seriesBibleForbiddenTerms = next)}
-                onHonorificPairsChange={(next) => (seriesBibleHonorificPairs = next)}
-                onSaveBible={() => void handleSaveSeriesBible()}
-                onRegenerateBible={() => void handleRegenerateSeriesBible()}
               />
             {:else}
               <!-- Step 4: Output & Launch (clean — Advanced Settings lives in its own modal) -->
@@ -1434,11 +1711,24 @@
                     </div>
                   {/if}
 
+                  <div class="dw-alert" role="note" data-testid="mandatory-archived-srt-notice">
+                    <Captions size={14} aria-hidden="true" />
+                    <span>
+                      <strong>Archived VI SRT (Mandatory):</strong> Dubarr always archives a
+                      permanent <code>.vi.srt</code> for every dub and subtitle job.
+                    </span>
+                  </div>
+
+                  <div class="dw-field" data-testid="export-vi-srt-switch">
+                    <LucianSwitch
+                      bind:checked={exportViSrt}
+                      label="Export sidecar .vi.srt next to video (export_vi_srt)"
+                      offText="Off"
+                      onText="On"
+                    />
+                  </div>
+
                   <div class="dw-cb-grid">
-                    <label class="dw-cb-row">
-                      <input type="checkbox" class="dw-checkbox" bind:checked={exportViSrt} />
-                      <span>Export VI .srt</span>
-                    </label>
                     <label class="dw-cb-row">
                       <input type="checkbox" class="dw-checkbox" bind:checked={setViDefaultTrack} />
                       <span>Set VI default</span>
@@ -1469,7 +1759,7 @@
                       id="{uid}-approved-srt"
                       class="dw-textarea mono"
                       rows="4"
-                      placeholder={"1\n00:00:01,000 --> 00:00:03,000\nXin chào mọi người!"}
+                      placeholder={"1\n00:00:01,000 --> 00:00:03,000\nHello everyone!"}
                       bind:value={approvedTranslationSrt}
                     ></textarea>
                     <span class="dw-hint">
@@ -1554,6 +1844,16 @@
                   </div>
                 </section>
               </div>
+              <section class="dw-panel dw-waterfall-panel">
+                <span class="dw-kicker">Dubbing Subtitle Source Fallback</span>
+                <LucianSubtitleWaterfall
+                  waterfall={subtitleWaterfall}
+                  embeddedCount={singleSubtitleTracks.length}
+                  canFindSubtitles={isSingleItem && Boolean(singleItem?.library_file_id)}
+                  onChange={(next) => (subtitleWaterfall = next)}
+                  onFindSubtitles={() => goToStep(1)}
+                />
+              </section>
             {/if}
           </div>
         </LucianWizardShell>
@@ -1587,14 +1887,40 @@
         </div>
 
         <div class="dw-footer-right">
-          {#if stepIndex < WIZARD_STEPS.length - 1}
+          {#if stepIndex === 0}
             <Button
               variant="primary"
               size="sm"
-              disabled={stepIndex === 0 && !canAdvanceFromStep0}
-              onclick={() => goToStep(stepIndex + 1)}
+              disabled={!canAdvanceFromStep0}
+              onclick={() => goToStep(1)}
             >
-              Next
+              Next: Subtitles
+              <ArrowRight size={14} aria-hidden="true" />
+            </Button>
+          {:else if stepIndex === 1}
+            <Button
+              variant="secondary"
+              size="sm"
+              onclick={() => dubbingStore.closeModal()}
+            >
+              <Check size={14} aria-hidden="true" />
+              Done (Subtitles Only)
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onclick={() => goToStep(2)}
+            >
+              Continue to Dubbing (Optional)
+              <ArrowRight size={14} aria-hidden="true" />
+            </Button>
+          {:else if stepIndex === 2}
+            <Button
+              variant="primary"
+              size="sm"
+              onclick={() => goToStep(3)}
+            >
+              Next: Output &amp; Launch
               <ArrowRight size={14} aria-hidden="true" />
             </Button>
           {:else}
@@ -1624,7 +1950,6 @@
       </div>
     {/snippet}
   </Modal>
-{/if}
 
 <DubbingAdvancedSettingsModal
   open={advancedModalOpen}
@@ -1641,18 +1966,5 @@
   open={globalDefaultsOpen}
   onClose={() => (globalDefaultsOpen = false)}
   onSaved={() => void loadBootstrapData()}
-/>
-
-<SubtitleModal
-  open={subtitleModalOpen}
-  onClose={() => (subtitleModalOpen = false)}
-  title={context?.title ?? 'Subtitles'}
-  fileId={singleItem?.library_file_id ?? null}
-  movieId={singleItem?.library_movie_id ?? null}
-  tmdbId={singleItem?.tmdb_id ?? null}
-  seriesId={singleItem?.library_series_id ?? null}
-  season={singleItem?.season_number ?? null}
-  episode={singleItem?.episode_number ?? null}
-  hasFile={Boolean(singleItem?.canonical_path)}
 />
 

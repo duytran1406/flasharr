@@ -212,7 +212,8 @@
         aria-expanded={searchOpen}
         onclick={() => (searchOpen ? searchInputEl?.focus() : openSearch())}
       >
-        <Search size={18} aria-hidden="true" />
+        <Search size={15} aria-hidden="true" />
+        <span class="u027-go-label">Search settings…</span>
       </button>
       <input
         bind:this={searchInputEl}
@@ -292,18 +293,13 @@
   .u027-bar {
     position: relative;
     width: 100%;
-    min-height: 56px;
+    min-height: 52px;
     display: flex;
     align-items: center;
-    border: 1px solid var(--cui-control-border);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-md);
-    background:
-      linear-gradient(135deg, var(--cui-control-border) 0 7px, transparent 7.3px),
-      linear-gradient(315deg, var(--cui-control-border) 0 7px, transparent 7.3px),
-      var(--cui-control-inset);
-    background-origin: border-box;
-    box-shadow: inset 0 2px 6px var(--cui-p-black-25);
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-1);
+    box-shadow: none;
     overflow: hidden;
   }
 
@@ -313,15 +309,15 @@
     background: transparent;
     box-shadow: none;
     clip-path: none;
-    padding: 5px 58px 5px 6px;
+    padding: 5px 228px 5px 6px;
     transition:
-      opacity 0.25s var(--ux-ease),
-      transform 0.5s var(--ux-ease);
+      opacity 0.22s var(--ux-ease),
+      transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .u027.is-open .u027-nav {
     opacity: 0;
-    transform: translateX(-24px);
+    transform: translateX(-20px);
     pointer-events: none;
   }
 
@@ -331,7 +327,7 @@
     width: 100%;
     max-width: 100%;
     flex-shrink: 0;
-    gap: var(--cui-space-xxs);
+    gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
     scroll-padding-inline: 24px;
@@ -342,11 +338,20 @@
   }
 
   .settings-tab-btn {
-    min-height: 44px;
+    min-height: 38px;
     padding-inline: 14px;
-    gap: var(--cui-space-xs);
+    gap: 7px;
+    border-radius: var(--cui-radius-tag, 6px);
     min-width: max-content;
+    font-size: var(--cui-text-sm);
     font-weight: 500;
+    transition:
+      color 0.18s var(--ux-ease),
+      background-color 0.18s var(--ux-ease);
+  }
+
+  .settings-tab-btn:hover {
+    background: var(--cui-surface-hover);
   }
 
   .settings-tab-btn:focus-visible {
@@ -387,62 +392,85 @@
 
   .u027-field {
     position: absolute;
-    right: 6px;
+    right: 8px;
     top: 50%;
     transform: translateY(-50%);
-    height: 44px;
-    width: 44px;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-sm);
-    background: var(--ux-surface-2);
-    border: 1px solid var(--cui-line-strong);
+    height: 36px;
+    width: 210px;
+    border-radius: var(--cui-radius-tag, 6px);
+    background: var(--cui-surface-0);
+    border: 1px solid var(--cui-line);
     overflow: hidden;
     transition:
-      width 0.6s var(--ux-spring),
-      background-color 0.3s,
-      border-color 0.3s,
-      box-shadow 0.3s;
+      width 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.25s var(--ux-ease),
+      border-color 0.25s var(--ux-ease),
+      box-shadow 0.25s var(--ux-ease);
+  }
+
+  .u027-field:hover {
+    border-color: var(--cui-line-strong);
   }
 
   .u027.is-open .u027-field {
-    width: calc(100% - 12px);
-    background: var(--ux-surface);
-    border-color: var(--ux-accent);
-    box-shadow: inset 0 0 0 1px var(--ux-accent);
+    width: calc(100% - 16px);
+    background: var(--cui-surface-0);
+    border-color: var(--cui-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 22%, transparent);
   }
 
   .u027-go {
     position: absolute;
     left: 0;
     top: 0;
-    width: 42px;
-    height: 42px;
+    width: 100%;
+    height: 34px;
     border: 0;
-    padding: 0;
+    padding: 0 12px;
     background: none;
-    color: var(--ux-ink);
-    display: grid;
-    place-items: center;
+    color: var(--cui-text-tertiary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    font-size: var(--cui-text-xs);
     cursor: pointer;
     z-index: 1;
     transition: color 0.18s var(--ux-ease);
   }
 
+  .u027.is-open .u027-go {
+    width: 38px;
+    justify-content: center;
+    padding: 0;
+    color: var(--cui-primary);
+  }
+
+  .u027-go-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .u027.is-open .u027-go-label {
+    display: none;
+  }
+
   .u027-go:hover {
-    color: var(--ux-accent);
+    color: var(--cui-text-primary);
   }
 
   .u027-go:focus-visible {
-    outline: 2px solid var(--ux-accent);
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
 
   .u027-in {
     position: absolute;
-    left: 44px;
-    right: 44px;
+    left: 40px;
+    right: 40px;
     top: 0;
-    height: 42px;
+    height: 34px;
     border: 0;
     outline: 0;
     background: none;
@@ -450,7 +478,8 @@
     font-size: var(--cui-text-sm);
     color: var(--ux-ink);
     opacity: 0;
-    transition: opacity 0.3s var(--ux-ease) 0.15s;
+    pointer-events: none;
+    transition: opacity 0.24s var(--ux-ease) 0.1s;
   }
 
   .u027-in::placeholder {
@@ -463,30 +492,30 @@
 
   .u027.is-open .u027-in {
     opacity: 1;
+    pointer-events: auto;
   }
 
   .u027-x {
     position: absolute;
     right: 3px;
     top: 3px;
-    width: 36px;
-    height: 36px;
+    width: 28px;
+    height: 28px;
     border: 0;
     padding: 0;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
-    background: var(--ux-surface-2);
+    border-radius: var(--cui-radius-badge, 4px);
+    background: var(--cui-surface-2);
     color: var(--ux-ink-2);
     display: grid;
     place-items: center;
     cursor: pointer;
     opacity: 0;
-    transform: scale(0.6) rotate(-90deg);
+    transform: scale(0.75);
     transition:
-      opacity 0.25s,
+      opacity 0.2s,
       color 0.18s var(--ux-ease),
       background-color 0.18s var(--ux-ease),
-      transform 0.5s var(--ux-spring);
+      transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .u027.is-open .u027-x {
@@ -500,7 +529,7 @@
   }
 
   .u027-x:focus-visible {
-    outline: 2px solid var(--ux-accent);
+    outline: 2px solid var(--cui-primary);
     outline-offset: 1px;
   }
 
@@ -509,26 +538,21 @@
     left: 0;
     right: 0;
     top: calc(100% + 8px);
-    padding: 14px 10px 10px;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-lg);
+    padding: 14px 12px 12px;
+    border-radius: var(--cui-radius-card, 8px);
     border: 1px solid var(--cui-line-strong);
-    background:
-      linear-gradient(135deg, var(--cui-border-accent-soft) 0 9.8px, transparent 10.1px),
-      linear-gradient(315deg, var(--cui-border-accent-soft) 0 9.8px, transparent 10.1px),
-      var(--ux-surface-2);
-    background-origin: border-box;
-    box-shadow: 0 30px 60px -24px var(--ux-shadow-strong);
+    background: var(--cui-surface-1);
+    box-shadow: 0 24px 54px -20px color-mix(in srgb, #000000 76%, transparent);
     transform-origin: 94% 0;
     opacity: 0;
-    transform: translateY(-10px) scale(0.96);
+    transform: translateY(-6px) scale(0.985);
     pointer-events: none;
     visibility: hidden;
     z-index: var(--cui-z-dropdown);
     transition:
-      opacity 0.25s var(--ux-ease),
-      transform 0.45s var(--ux-spring),
-      visibility 0s 0.45s;
+      opacity 0.2s var(--ux-ease),
+      transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s 0.32s;
   }
 
   .u027.is-open .u027-pop {
@@ -537,17 +561,16 @@
     pointer-events: auto;
     visibility: visible;
     transition:
-      opacity 0.3s var(--ux-ease) 0.1s,
-      transform 0.55s var(--ux-spring) 0.1s;
+      opacity 0.22s var(--ux-ease) 0.06s,
+      transform 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
   }
 
   .u027-sec {
     margin: 0 8px 8px;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    color: var(--ux-ink-3);
-    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--cui-text-tertiary);
   }
 
   .u027-recent {
@@ -558,15 +581,14 @@
   }
 
   .u027-recent button {
-    height: 30px;
-    padding: 0 12px;
+    height: 28px;
+    padding: 0 11px;
     border: 1px solid var(--cui-line);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
-    background: var(--ux-surface-3);
+    border-radius: var(--cui-radius-tag, 6px);
+    background: var(--cui-surface-2);
     font-size: 0.78125rem;
-    font-weight: 600;
-    color: var(--ux-ink-2);
+    font-weight: 500;
+    color: var(--cui-text-secondary);
     cursor: pointer;
     transition:
       color 0.18s var(--ux-ease),
@@ -575,12 +597,12 @@
   }
 
   .u027-recent button:hover {
-    color: var(--ux-accent);
-    border-color: var(--cui-border-accent-soft);
+    color: var(--cui-primary);
+    border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-line));
   }
 
   .u027-recent button:focus-visible {
-    outline: 2px solid var(--ux-accent);
+    outline: 2px solid var(--cui-primary);
     outline-offset: 2px;
   }
 
@@ -596,12 +618,12 @@
 
   .u027-opt {
     opacity: 0;
-    transform: translateY(6px);
-    border-radius: 0;
+    transform: translateY(4px);
+    border-radius: var(--cui-radius-tag, 6px);
     transition:
-      background-color 0.2s var(--ux-ease),
-      opacity 0.3s var(--ux-ease),
-      transform 0.45s var(--ux-spring);
+      background-color 0.16s var(--ux-ease),
+      opacity 0.22s var(--ux-ease),
+      transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .u027.is-open .u027-opt {
@@ -610,8 +632,7 @@
   }
 
   .u027-opt[aria-selected='true'] {
-    background: var(--ux-accent-soft);
-    clip-path: var(--cui-chamfer-sm);
+    background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
   }
 
   .u027-opt-btn {
@@ -619,7 +640,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 10px;
+    padding: 9px 10px;
     border: 0;
     background: none;
     text-align: left;
@@ -628,16 +649,15 @@
   }
 
   .u027-opt-btn:focus-visible {
-    outline: 2px solid var(--ux-accent);
+    outline: 2px solid var(--cui-primary);
     outline-offset: -2px;
   }
 
   .u027-opt-btn i {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     flex: none;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
+    border-radius: var(--cui-radius-tag, 6px);
     background: var(--c);
   }
 

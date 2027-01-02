@@ -22,15 +22,31 @@ pub struct Probe {
     pub range_ok: bool,
 }
 
-/// Probes `url`. Never called for a single-use link.
+/// Probes `url` with optional upstream headers. Never called for a single-use link.
 pub async fn probe(
     http: &reqwest::Client,
     url: &str,
     idle_timeout: Duration,
     cancel: &CancellationToken,
 ) -> Result<Probe, Failure> {
+    probe_with_headers(http, url, &[], idle_timeout, cancel).await
+}
+
+/// Probes `url` attaching sanitized upstream `headers`.
+pub async fn probe_with_headers(
+    http: &reqwest::Client,
+    url: &str,
+    headers: &[flasharr_core::domain::locator::StreamHeader],
+    idle_timeout: Duration,
+    cancel: &CancellationToken,
+) -> Result<Probe, Failure> {
     for range in ["bytes=0-0", "bytes=0-1"] {
-        let request = http.get(url).header(header::RANGE, range);
+        let request = crate::headers::apply_link_headers(
+            http.get(url).header(header::RANGE, range),
+            url,
+            url,
+            headers,
+        );
         let response = tokio::select! {
             () = cancel.cancelled() => return Err(Failure::Cancelled),
             sent = tokio::time::timeout(idle_timeout, request.send()) => match sent {

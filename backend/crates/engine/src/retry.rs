@@ -189,6 +189,34 @@ fn local_error(kind: io::ErrorKind, path: &std::path::Path, action: &str) -> Cor
     CoreError::permanent(format!("Cannot {action} in {folder}: {reason}."))
 }
 
+/// Exhaustion error for ephemeral streams (`direct_stream` / HLS): downgrades
+/// expired-link outcomes to `Transient` so the Acquisition supervisor backs off
+/// and retries with a fresh re-materialization instead of failing permanently.
+pub fn exhausted_for_stream(failure: &Failure) -> CoreError {
+    match failure {
+        Failure::Status {
+            code: 401 | 403 | 404 | 410,
+            ..
+        } => CoreError::transient(
+            "The stream link kept expiring; retrying later with a fresh source.",
+        ),
+        Failure::BadContent { .. } => CoreError::transient(
+            "The stream host returned an error page instead of media; retrying later.",
+        ),
+        other => exhausted(other),
+    }
+}
+
+/// Progressive backoff delay for ephemeral stream refresh attempts (0-indexed).
+pub fn stream_refresh_delay(attempt_index: u32) -> Duration {
+    const DELAYS: [u64; 5] = [3, 6, 12, 20, 30];
+    let secs = DELAYS
+        .get(attempt_index as usize)
+        .copied()
+        .unwrap_or(30);
+    Duration::from_secs(secs)
+}
+
 /// The error to report when the attempts for a kind of failure run out.
 pub fn exhausted(failure: &Failure) -> CoreError {
     match failure {

@@ -101,6 +101,34 @@ impl fmt::Debug for TorrentSource {
     }
 }
 
+/// Container/protocol format of a [`Locator::Stream`] source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StreamFormat {
+    Hls,
+    Dash,
+    Mp4,
+    Mkv,
+    #[default]
+    Unknown,
+}
+
+/// Upstream HTTP header required to play a stream. Value is redacted in `Debug`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamHeader {
+    pub name: String,
+    pub value: String,
+}
+
+impl fmt::Debug for StreamHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StreamHeader")
+            .field("name", &self.name)
+            .field("value", &"<redacted>")
+            .finish()
+    }
+}
+
 /// Where a candidate is fetched from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -118,6 +146,24 @@ pub enum Locator {
     DebridItem {
         provider: ProviderId,
         remote_id: String,
+    },
+    /// A direct streaming URL (HLS/DASH/HTTP) served via the S2S source contract.
+    /// HLS and direct HTTP video streams can also be downloaded via `StreamResolver`.
+    Stream {
+        url: SensitiveUrl,
+        format: StreamFormat,
+        #[serde(default)]
+        is_hls: bool,
+        #[serde(default)]
+        is_dash: bool,
+        #[serde(default)]
+        required_headers: Vec<StreamHeader>,
+        #[serde(default)]
+        ip_bound: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stream_label: Option<String>,
     },
 }
 
@@ -161,6 +207,7 @@ impl Locator {
             } => {
                 return format!("debrid:{provider}:{remote_id}");
             }
+            Self::Stream { url, .. } => ("stream", url.expose()),
         };
         let digest = Sha1::digest(location.trim().as_bytes());
         let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -255,8 +302,7 @@ pub fn parse_torrent_metadata(bytes: &[u8]) -> Result<ParsedTorrentMeta, CoreErr
 
 /// Encodes raw bytes using standard base64 with `=` padding.
 pub fn encode_base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = chunk[0];
@@ -471,7 +517,8 @@ fn extract_bencode_info_fields(info_dict: &[u8]) -> (Option<String>, Vec<ParsedT
     let files = if !multi_files.is_empty() {
         multi_files
     } else if let (Some(single_name), Some(size_bytes)) = (&name, single_length) {
-        if let Some(valid_path) = sanitize_torrent_path_segments(std::slice::from_ref(single_name)) {
+        if let Some(valid_path) = sanitize_torrent_path_segments(std::slice::from_ref(single_name))
+        {
             vec![ParsedTorrentFile {
                 path: valid_path,
                 size_bytes,
@@ -842,7 +889,8 @@ mod tests {
     fn locator_from_torrent_bytes_round_trips_and_dedupes_with_magnet() {
         let torrent =
             b"d8:announce28:https://tracker.test/passkey4:infod6:lengthi123e4:name4:testee";
-        let (locator, title) = locator_from_torrent_bytes(torrent, Some("release.torrent")).unwrap();
+        let (locator, title) =
+            locator_from_torrent_bytes(torrent, Some("release.torrent")).unwrap();
         assert_eq!(title.as_deref(), Some("test"));
         let hash = locator.info_hash().cloned().expect("info hash");
         let magnet = Locator::Torrent {
@@ -854,7 +902,11 @@ mod tests {
         assert_eq!(locator.dedupe_key(), magnet.dedupe_key());
         match locator {
             Locator::Torrent {
-                source: TorrentSource::TorrentBytes { bytes_base64, filename },
+                source:
+                    TorrentSource::TorrentBytes {
+                        bytes_base64,
+                        filename,
+                    },
                 ..
             } => {
                 assert_eq!(filename.as_deref(), Some("release.torrent"));
@@ -888,7 +940,10 @@ mod tests {
         );
         let no_dn = "magnet:?xt=urn:btih:a0452fd10cee892cebcc49afe4e78252b4f6778f&tr=http://tracker.example/announce";
         assert_eq!(magnet_display_name(no_dn), None);
-        assert_eq!(magnet_display_name("https://example.com/?dn=not-magnet"), None);
+        assert_eq!(
+            magnet_display_name("https://example.com/?dn=not-magnet"),
+            None
+        );
     }
 
     #[test]

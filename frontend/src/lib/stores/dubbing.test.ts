@@ -742,3 +742,118 @@ describe('DubbingStore', () => {
     unmount();
   });
 });
+
+describe('DubbingStore unified overlay state machine', () => {
+  it('enforces mutual exclusion across subtitle, wizard, and tracker surfaces while preserving Wizard draft', async () => {
+    const store = new DubbingStore();
+    store.reset();
+    expect(store.activeSurface).toBe('none');
+
+    const ctx = {
+      scope: 'episode' as const,
+      scope_ref: 'ep:42',
+      title: 'Test Show · S01E01',
+      items: [
+        {
+          canonical_path: '/media/tv/Test.S01E01.mkv',
+          library_file_id: 42,
+          library_series_id: 7,
+          tmdb_id: 999,
+          season_number: 1,
+          episode_number: 1,
+          media_type: 'tv',
+          label: 'Test Show · S01E01',
+          title: 'Test Show',
+          audio_tracks: [],
+          subtitle_tracks: [],
+        },
+      ],
+    };
+
+    const socket = { subscribe: () => () => {} };
+    store.openWizard(ctx, socket);
+    const revBefore = store.sessionRevision;
+    expect(store.activeSurface).toBe('wizard');
+    expect(store.modalOpen).toBe(true);
+    expect(store.subtitleHubOpen).toBe(false);
+
+    // Suspend Wizard -> open Subtitle Hub (draft & sessionRevision untouched)
+    store.openSubtitleHub(
+      {
+        title: 'Test Show · S01E01',
+        fileId: 42,
+        seriesId: 7,
+        tmdbId: 999,
+        season: 1,
+        episode: 1,
+        hasFile: true,
+        canonicalPath: '/media/tv/Test.S01E01.mkv',
+        mediaType: 'tv',
+      },
+      { returnToWizard: true },
+    );
+    expect(store.activeSurface).toBe('subtitle');
+    expect(store.subtitleHubReturnToWizard).toBe(true);
+    expect(store.modalOpen).toBe(true);
+    expect(store.sessionRevision).toBe(revBefore);
+    expect(store.context).toBe(ctx);
+
+    // Esc/close from Subtitle Hub returns cleanly to suspended Wizard and bumps return revision
+    const returnRevBefore = store.subtitleHubReturnRevision;
+    store.closeSubtitleHub();
+    expect(store.activeSurface).toBe('wizard');
+    expect(store.subtitleHubOpen).toBe(false);
+    expect(store.subtitleHubTarget).toBeNull();
+    expect(store.subtitleHubReturnRevision).toBe(returnRevBefore + 1);
+    expect(store.sessionRevision).toBe(revBefore);
+    expect(store.context).toBe(ctx);
+
+    // Switching directly to tracker clears any open Subtitle Hub
+    store.openSubtitleHub({ title: 'Standalone', fileId: 10, hasFile: true });
+    expect(store.activeSurface).toBe('subtitle');
+    expect(store.subtitleHubReturnToWizard).toBe(false);
+
+    store.openTracker({ batch_id: 'b-1', scope: 'episode', title: 'Batch 1', jobs: [] }, socket);
+    expect(store.activeSurface).toBe('tracker');
+    expect(store.subtitleHubOpen).toBe(false);
+    expect(store.subtitleHubTarget).toBeNull();
+
+    // closeModal clears all surfaces
+    store.openSubtitleHub({ title: 'Leftover', fileId: 11, hasFile: true });
+    store.closeModal();
+    expect(store.activeSurface).toBe('none');
+    expect(store.subtitleHubOpen).toBe(false);
+    expect(store.modalOpen).toBe(false);
+  });
+
+  it('hands over from Subtitle Hub to Dubbing scope and to Job Tracker cleanly', async () => {
+    const store = new DubbingStore();
+    store.reset();
+
+    const openScopeSpy = vi.spyOn(store, 'openForScope').mockResolvedValue(undefined);
+    const openInspectorSpy = vi.spyOn(store, 'openJobInspector').mockResolvedValue(undefined);
+
+    store.openSubtitleHub({
+      title: 'Movie A',
+      fileId: 55,
+      movieId: 9,
+      hasFile: true,
+      dubbingScope: {
+        scope: 'movie',
+        scopeRef: 'movie:9',
+        fallbackTitle: 'Movie A',
+        fileId: 55,
+      },
+    });
+    await store.handoverSubtitleHubToDubbing();
+    expect(store.subtitleHubOpen).toBe(false);
+    expect(store.subtitleHubTarget).toBeNull();
+    expect(openScopeSpy).toHaveBeenCalledWith('movie', 'movie:9', 'Movie A', { fileId: 55 });
+
+    store.openSubtitleHub({ title: 'Movie A', fileId: 55, hasFile: true });
+    await store.openJobFromSubtitleHub('job-abc');
+    expect(store.subtitleHubOpen).toBe(false);
+    expect(store.subtitleHubTarget).toBeNull();
+    expect(openInspectorSpy).toHaveBeenCalledWith('job-abc');
+  });
+});

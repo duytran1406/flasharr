@@ -984,3 +984,73 @@ export async function fetchDubbingVoiceSample(
   const blob = await response.blob();
   return { ok: true, status: response.status, blob, response };
 }
+
+export interface DubbingSubtitleGeneratePayload {
+  canonical_path?: string;
+  source_path?: string;
+  source_subtitle_track_id?: number;
+  library_file_id?: number;
+  flasharr_file_id?: number;
+  subtitle_reference?: string;
+  target_lang?: string;
+  source_lang?: string;
+  hardsub_ocr_mode?: string;
+  mode?: 'auto' | 'whisper' | 'hardsub_ocr' | string;
+  title?: string;
+  year?: number;
+  tmdb_id?: number;
+  season?: number;
+  episode?: number;
+  tone_hint?: string;
+  force?: boolean;
+  output_format?: string;
+}
+
+export interface DubbingSubtitleGenerateResponse {
+  job_id?: string;
+  id?: string;
+  status?: string;
+  reused?: boolean;
+  [key: string]: unknown;
+}
+
+/** Queues a managed Dubarr v8.2 `job_type="sub"` Vietnamese subtitle generation job. */
+export function generateDubbingSubtitles(
+  payload: DubbingSubtitleGeneratePayload,
+): Promise<DubbingSubtitleGenerateResponse> {
+  return post<DubbingSubtitleGenerateResponse>('/api/dubbing/subtitles/generate', payload);
+}
+
+/** Downloads the mandatory archived Vietnamese SRT for a Dubarr job via authenticated BFF fetch. */
+export async function downloadJobArchivedViSrt(
+  jobId: string,
+  filename?: string,
+): Promise<{ ok: boolean; status: number; filename: string }> {
+  const url = `/api/dubbing/jobs/${encodeURIComponent(jobId)}/subtitles/vi.srt`;
+  const response = await fetch(url, { credentials: 'same-origin' });
+  const safeName = filename?.trim() || `${jobId}.vi.srt`;
+  if (!response.ok) {
+    throw new ApiError(
+      response.status === 404 ? 'not_found' : 'unexpected_response',
+      response.status === 404
+        ? 'Archived VI SRT is not available yet for this job.'
+        : `Failed to download archived VI SRT (HTTP ${response.status}).`,
+      response.status,
+    );
+  }
+  const blob = await response.blob();
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+  return { ok: true, status: response.status, filename: safeName };
+}

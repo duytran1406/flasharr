@@ -61,10 +61,19 @@ pub fn has_playable_video(paths: &[String]) -> bool {
 /// True when `path` looks like a sample, trailer, extra, OP/ED, or bonus clip.
 pub fn is_sample_or_extra(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    lower
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|tok| !tok.is_empty())
-        .any(|tok| EXTRA_TOKENS.contains(&tok))
+    let separator = |c: char| !c.is_ascii_alphanumeric();
+    if lower.split(separator).any(|tok| EXTRA_TOKENS.contains(&tok)) {
+        return true;
+    }
+    // A season folder also matches its ad clips. Check only the basename so
+    // release-group branding and numbered episodes titled “Promo” survive.
+    let name = basename(&lower);
+    (name.contains("www.")
+        || name.contains("请访问")
+        || name
+            .split(separator)
+            .any(|t| matches!(t, "promo" | "advertisement")))
+        && parse_episode_coordinates(name).is_none()
 }
 
 /// Normalizes a torrent-relative file path for comparison/persistence.
@@ -218,6 +227,10 @@ fn select_explicit_paths(paths: &[String], selected_files: &[String]) -> Result<
             .filter(|(_, p)| basename(p).to_ascii_lowercase() == req_base)
             .map(|(idx, _)| idx)
             .collect();
+        // A basename like E01.mkv can occur in multiple seasons. Never pick them all.
+        if by_base.len() > 1 {
+            return Err("The selected filename is ambiguous. Select its full path.".to_owned());
+        }
         chosen.extend(by_base);
     }
 
@@ -278,8 +291,13 @@ fn select_episode(paths: &[String], season: u32, episode: u32) -> Result<Vec<usi
     }
 
     // Tier 3: single-video torrent fallback (unconventional filename).
-    if all_videos.len() == 1 {
-        return Ok(all_videos);
+    if let [only] = all_videos.as_slice() {
+        let path = &paths[*only];
+        if explicit_season_in_path(path).is_none_or(|s| s == season)
+            && parse_episode_coordinates(path).is_none()
+        {
+            return Ok(all_videos);
+        }
     }
 
     Err(format!(
@@ -682,6 +700,19 @@ mod tests {
 
     #[test]
     fn single_video_fallback_and_season_selection_exclude_samples_and_other_seasons() {
+        let episode = Target::Episode {
+            season: 3,
+            episode: 7,
+        };
+        let same_name = paths(&["Season 1/07.mkv", "Season 3/07.mkv"]);
+        assert!(select_torrent_file_indices(&same_name[..1], Some(&episode), &[]).is_err());
+        assert!(
+            select_torrent_file_indices(&same_name, Some(&episode), &["07.mkv".into()]).is_err()
+        );
+        assert_eq!(
+            select_torrent_file_indices(&same_name, Some(&episode), &[same_name[1].clone()]),
+            Ok(Some(vec![1]))
+        );
         let single = paths(&["Movie.With.Unusual.Name.1080p.mkv", "info.nfo"]);
         assert_eq!(
             select_torrent_file_indices(
@@ -711,6 +742,32 @@ mod tests {
         assert_eq!(
             select_torrent_file_indices(&mixed, Some(&Target::Season { season: 2 }), &[]),
             Ok(Some(vec![4]))
+        );
+    }
+
+    #[test]
+    fn season_pack_skips_disguised_ads_even_in_a_matching_season_folder() {
+        let mut manifest = paths(&[
+            "Show S09/【更多无水印高品质资源请访问 www.example.com】.MKV",
+            "Show S09/【更多无水印高品质资源请访问 www.example.com】.MP4",
+            "Show S09/Promo.mp4",
+            "Show S08/Show.S08E01.mkv",
+        ]);
+        let target = Some(&Target::Season { season: 9 });
+        assert!(select_torrent_file_indices(&manifest, target, &[]).is_err());
+        manifest.extend((1..=63).map(|ep| format!("Show S09/Show.S09E{ep:02}.2004.1080p.mp4")));
+        assert_eq!(
+            select_torrent_file_indices(&manifest, target, &[]),
+            Ok(Some((4..67).collect()))
+        );
+        let mixed = paths(&[
+            "[www.group.example] Show S09/Show.S09E01.Promo.mp4",
+            "Show S09/The Lost Episode.mkv",
+            "Show S09/Sample.mp4",
+        ]);
+        assert_eq!(
+            select_torrent_file_indices(&mixed, target, &[]),
+            Ok(Some(vec![0, 1]))
         );
     }
 

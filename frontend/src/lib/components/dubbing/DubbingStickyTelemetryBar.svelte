@@ -104,7 +104,7 @@
         </span>
       {/each}
     {:else}
-      <span class="dst-muted">5-Pool: idle</span>
+      <span class="dst-muted">Workers: all idle</span>
     {/if}
   </div>
 
@@ -119,7 +119,7 @@
 
     <span class="dst-sep" aria-hidden="true"></span>
 
-    <div class="dst-metric" title="Resource governor zone">
+    <div class="dst-metric" title="System resource pressure status">
       <Gauge size={12} aria-hidden="true" />
       <span class="dst-k">Gov</span>
       <Badge tone={governorTone} size="xs" dot mono>
@@ -156,17 +156,22 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 16px;
     height: 64px;
     min-height: 64px;
-    padding: 0 14px;
+    padding: 0 16px;
     overflow-x: auto;
-    background: color-mix(in srgb, var(--cui-surface-1, #0c0e14) 90%, transparent);
+    scrollbar-width: none;
+    background: color-mix(in srgb, var(--cui-surface-1, #0c0e14) 92%, transparent);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border: 1px solid color-mix(in srgb, var(--cui-line-strong) 75%, var(--cui-primary) 15%);
-    clip-path: var(--cui-chamfer-md);
-    box-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.75);
+    border: 1px solid color-mix(in srgb, var(--cui-line) 90%, var(--cui-primary) 10%);
+    clip-path: var(--cui-chamfer-sm);
+    box-shadow: 0 8px 20px -14px rgba(0, 0, 0, 0.7);
+  }
+
+  .dst::-webkit-scrollbar {
+    display: none;
   }
 
   .dst-group {
@@ -178,9 +183,9 @@
   }
 
   .dst-pools {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     justify-content: center;
-    gap: 5px;
+    gap: 6px;
   }
 
   .dst-metric {
@@ -202,9 +207,9 @@
   }
 
   .dst-k {
-    font-size: 0.65rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-size: 0.68rem;
+    font-family: var(--cui-font-body);
+    font-weight: 500;
     color: var(--cui-text-tertiary);
   }
 

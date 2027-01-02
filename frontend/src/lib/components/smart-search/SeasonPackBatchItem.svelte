@@ -4,6 +4,7 @@
   import {
     formatResultSize,
     releaseSummary,
+    releaseTags,
     resultSource,
     type RawSearchResult,
   } from './resultUtils';
@@ -127,17 +128,9 @@
     file.verdict?.quality_rung || (summary.quality !== 'Unknown' ? summary.quality : 'SD'),
   );
 
-  const tags = $derived.by(() => {
-    const out = new Set<string>();
-    for (const t of file.quality_tags ?? []) {
-      if (/^(?:DV|HDR10?\+?|VietSub|VietDub|Remux|WEB-DL|BluRay)$/i.test(t)) out.add(t);
-    }
-    if (file.dolby_vision) out.add('DV');
-    if (file.hdr && !out.has('HDR10+')) out.add('HDR');
-    if (file.vietsub) out.add('VietSub');
-    if (file.vietdub) out.add('VietDub');
-    return [...out];
-  });
+  const tags = $derived([...releaseTags(file)].filter((tag) =>
+    ['DV', 'HDR10+', 'HDR', 'VIE.SUB', 'VIE.DUB', 'REMUX', 'WEB-DL', 'BluRay'].includes(tag),
+  ));
 
   const titleSegments = $derived(
     (file.raw_title ?? file.name ?? 'Season Pack').split(/(?<=[._\-\s])/).filter(Boolean),
@@ -204,6 +197,9 @@
     </span>
     <span class="tel-sep">·</span>
     <span class="tel-item">{episodeRangeText}</span>
+    {#if file.verdict}
+      <span class="tel-sep">·</span><span class="tel-item">Profile: {file.verdict.total_score} pts</span>
+    {/if}
     <span class="tel-sep">·</span>
     <span class="tel-item">
       {sizeBytes > 0 ? formatResultSize(sizeBytes) : 'Size unknown'}{#if avgPerEp}
@@ -299,7 +295,8 @@
                       packageSelection: false,
                       coveredEpisodes: pf.episodes,
                       packFiles: [pf],
-                      _episodeContext: {
+                      _grabTarget: {
+                        kind: 'episode',
                         season: pf.season ?? season,
                         episode: pf.episodes![0],
                       },

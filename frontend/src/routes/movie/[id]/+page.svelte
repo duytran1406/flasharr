@@ -305,7 +305,7 @@
   <title>{movie?.title ? `${movie.title} - Flasharr` : 'Movie Details - Flasharr'}</title>
 </svelte:head>
 
-<div class="media-detail-view title-view" data-view="movie">
+<div class="media-detail-view title-view" data-view="movie" aria-busy={loading}>
   <div class="detail-container">
     {#if !loading && loadError && !movie}
       <div class="detail-error-wrap">
@@ -847,7 +847,7 @@
     overflow-wrap: anywhere;
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .collection-banner {
       padding: 1.1rem 1.4rem;
     }

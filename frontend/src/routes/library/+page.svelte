@@ -1122,7 +1122,7 @@
     gap: var(--cui-space-xs);
     margin-top: var(--cui-space-xs);
   }
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .content-wrapper.has-bulk-dock {
       padding-bottom: 7.5rem;
     }

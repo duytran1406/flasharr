@@ -29,13 +29,20 @@ pub fn plan_for(
     providers: &dyn Providers,
 ) -> Result<Plan, CoreError> {
     let executors = match locator {
-        Locator::HostedFile { .. } | Locator::HostedFolder { .. } => {
+        Locator::HostedFile { .. }
+        | Locator::HostedFolder { .. }
+        | Locator::Stream { is_dash: false, .. } => {
             vec![through_engine(locator, providers)?]
         }
         Locator::Torrent { .. } => through_torrent(locator, cache_hint, providers)?,
         Locator::DebridItem { .. } => {
             return Err(CoreError::unavailable(
                 "Items that already live on a debrid service cannot be fetched yet.",
+            ));
+        }
+        Locator::Stream { is_dash: true, .. } => {
+            return Err(CoreError::unavailable(
+                "DASH (.mpd) streams cannot be downloaded as static files yet.",
             ));
         }
     };
@@ -309,7 +316,11 @@ mod tests {
         );
         let hint = ProviderId::new("debrid-1").unwrap();
         let plan = plan_for(&torrent_locator(), Some(&hint), &providers).unwrap();
-        assert_eq!(plan.steps().len(), 3, "cached torrent has debrid, external, native");
+        assert_eq!(
+            plan.steps().len(),
+            3,
+            "cached torrent has debrid, external, native"
+        );
         assert_eq!(
             plan.steps()[0].executor,
             Executor::Engine {

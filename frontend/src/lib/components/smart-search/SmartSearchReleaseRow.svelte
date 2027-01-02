@@ -8,6 +8,7 @@
     formatResultSize,
     isSingleFileRelease,
     releaseSummary,
+    releaseTags,
     resultSource,
     summarizeVerdict,
     type RawSearchResult,
@@ -16,11 +17,12 @@
   interface Props {
     file: RawSearchResult;
     rank?: number;
+    recommend?: boolean;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
   }
 
-  let { file, rank, onDownload, onDetails }: Props = $props();
+  let { file, rank, recommend = true, onDownload, onDetails }: Props = $props();
 
   const panelId = $props.id();
   const contentsPanelId = `${panelId}-contents`;
@@ -29,7 +31,7 @@
 
   const summary = $derived(releaseSummary(file));
   const isPack = $derived(file.packageSelection === true);
-  const packFiles = $derived(file.packFiles ?? []);
+  const packFiles = $derived(isPack ? (file.packFiles ?? []) : []);
   const verifiedEpisodeCount = $derived(
     new Set(packFiles.flatMap((pf) => pf.episodes ?? []).filter((n) => Number.isInteger(n) && n > 0))
       .size,
@@ -41,7 +43,7 @@
   );
   const verdict = $derived(file.verdict ?? null);
   const delivery = $derived(classifyDeliveryTier(file, verdict));
-  const verdictSummary = $derived(summarizeVerdict(file, verdict, rank));
+  const verdictSummary = $derived(summarizeVerdict(file, verdict, recommend ? rank : undefined));
   const isRejected = $derived(verdict !== null && !verdict.accepted);
   const fullReleaseTitle = $derived(file.raw_title ?? file.name ?? 'Unnamed release');
 
@@ -52,7 +54,13 @@
       file.debrid_cache_state === 'instant',
   );
   const sourceMeta = $derived.by(() => {
-    const spec = sourceBadge(sourceKind, { instant: isCached && sourceKind !== 'fshare' });
+    const badgeKey =
+      sourceKind === 'stream'
+        ? file.delivery_kind === 'hls_stream'
+          ? 'hls_stream'
+          : 'stream'
+        : sourceKind;
+    const spec = sourceBadge(badgeKey, { instant: isCached && sourceKind !== 'fshare' });
     return {
       label: spec.label,
       tone: spec.tone,
@@ -67,6 +75,8 @@
     return raw.split(/(?<=[._\-\s])/).filter((seg) => seg.length > 0);
   });
 
+  const languageTags = $derived([...releaseTags(file)].filter((tag) => tag.startsWith('VIE.')));
+
   const displayQuality = $derived(
     verdictSummary?.qualityLabel && summary.quality === 'Unknown'
       ? verdictSummary.qualityLabel
@@ -74,8 +84,26 @@
   );
 </script>
 
-<div class="release-row" class:is-pack={isPack} class:is-rejected={isRejected}>
-  <div class="release-main">
+{#snippet sourceInfo()}
+  <div class="release-source-col">
+    <span class="source-chip">
+      <Badge tone={sourceMeta.tone} size="xs" mono>
+        {#if sourceMeta.instant}<Zap size={10} aria-hidden="true" />{/if}{sourceMeta.label}
+      </Badge>
+    </span>
+    <span class="signal-sub">{summary.health !== 'Unknown' ? summary.health : summary.fit}</span>
+  </div>
+{/snippet}
+
+{#snippet qualityInfo()}
+  <div class="release-quality-col">
+    <span class="quality-val">{displayQuality}</span>
+    <span class="size-val">{summary.size}</span>
+  </div>
+{/snippet}
+
+<tr class="release-row" class:is-rejected={isRejected}>
+  <td class="release-main">
     <div class="release-heading">
       {#if rank}<span class="rank">#{rank}</span>{/if}
       <span class="filename" title={file.name}>
@@ -85,6 +113,9 @@
     </div>
 
     <div class="verdict-strip" aria-label="Release verdict">
+      {#each languageTags as tag (tag)}
+        <Badge size="xs" tone="info" mono>{tag}</Badge>
+      {/each}
       {#if isPack}
         <Badge tone="warning" size="xs" mono>PACK</Badge>
         {#if packFiles.length > 0}
@@ -138,30 +169,18 @@
         {/if}
       {/if}
     </div>
-  </div>
+    <div class="mobile-meta">{@render sourceInfo()} {@render qualityInfo()}</div>
+  </td>
 
-  <div class="release-source-col" aria-label="Release source and health">
-    <span class="source-chip">
-      <Badge tone={sourceMeta.tone} size="xs" mono>
-        {#if sourceMeta.instant}<Zap size={10} aria-hidden="true" />{/if}{sourceMeta.label}
-      </Badge>
-    </span>
-    <span class="signal-sub">
-      {summary.health !== 'Unknown' ? summary.health : summary.fit}
-    </span>
-  </div>
+  <td class="release-meta-cell">{@render sourceInfo()}</td>
+  <td class="release-meta-cell">{@render qualityInfo()}</td>
 
-  <div class="release-quality-col" aria-label="Release quality and size">
-    <span class="quality-val">{displayQuality}</span>
-    <span class="size-val">{summary.size}</span>
-  </div>
-
-  <div class="actions">
+  <td><div class="actions">
     <Button
       size="sm"
       variant="ghost"
       aria-label={`Details for ${file.name ?? 'release'}`}
-      onclick={() => onDetails?.(file)}><Info size={15} aria-hidden="true" /> Details</Button
+      onclick={() => onDetails?.(file)}><Info size={15} aria-hidden="true" /> <span>Details</span></Button
     >
     {#if canDownload}
       {#if isRejected}
@@ -169,29 +188,35 @@
           size="sm"
           variant="ghost"
           class="force-grab"
+          aria-label="Force grab"
           title="Overrides the quality profile rejection and downloads this release anyway"
           onclick={(event: MouseEvent) => onDownload?.(file, event)}
-          ><TriangleAlert size={15} aria-hidden="true" /> Force grab</Button
+          ><TriangleAlert size={15} aria-hidden="true" /> <span>Force grab</span></Button
         >
       {:else if isPack}
         <Button
           size="sm"
           variant="primary"
+          aria-label="Grab pack"
           title="Queue this full season pack directly"
           onclick={(event: MouseEvent) => onDownload?.(file, event)}
-          ><Package size={15} aria-hidden="true" /> Grab pack</Button
+          ><Package size={15} aria-hidden="true" /> <span>Grab pack</span></Button
         >
       {:else}
         <Button
           size="sm"
           variant="primary"
+          aria-label="Grab"
           onclick={(event: MouseEvent) => onDownload?.(file, event)}
-          ><Download size={15} aria-hidden="true" /> Grab</Button
+          ><Download size={15} aria-hidden="true" /> <span>Grab</span></Button>
         >
       {/if}
     {/if}
-  </div>
+  </div></td>
+</tr>
 
+{#if verdictSummary?.hasBreakdown || packFiles.length > 0}
+  <tr class="release-details" hidden={!breakdownOpen && !contentsOpen}><td colspan="4">
   {#if verdictSummary?.hasBreakdown}
     <div class="breakdown-wrap">
       <Disclosure bodyOnly id={panelId} open={breakdownOpen}>
@@ -282,8 +307,12 @@
                           file_idx: pf.file_id ?? undefined,
                           packageSelection: false,
                           coveredEpisodes: pf.episodes,
-                          packFiles: undefined,
-                          _episodeContext: { season: pf.season!, episode: pf.episodes![0] },
+                          packFiles: [pf],
+                          _grabTarget: {
+                            kind: 'episode',
+                            season: pf.season!,
+                            episode: pf.episodes![0],
+                          },
                         },
                         event,
                       )}>Grab</Button
@@ -296,29 +325,23 @@
       </Disclosure>
     </div>
   {/if}
-</div>
+  </td></tr>
+{/if}
 
 <style>
   .release-row {
-    container: release / inline-size;
-    display: grid;
-    grid-template-columns: minmax(0, 1.9fr) minmax(118px, 0.55fr) minmax(112px, 0.5fr) auto;
-    align-items: center;
-    gap: 8px 14px;
-    padding: 9px 10px;
-    border-bottom: 1px solid var(--cui-line, var(--cui-glass-border));
     color: var(--cui-text-secondary);
     font-size: var(--cui-text-xs);
     line-height: 1.4;
     font-variant-numeric: tabular-nums;
     transition: background-color var(--cui-duration-fast) var(--cui-ease-out);
   }
-  .release-row:last-child {
-    border-bottom: 0;
+  .release-row td {
+    padding: var(--release-cell-pad, 8px);
+    border-bottom: 1px solid var(--cui-line);
+    vertical-align: middle;
   }
-  .release-row.is-pack {
-    box-shadow: inset 2px 0 color-mix(in srgb, var(--cui-warning) 55%, transparent);
-  }
+  .release-details td { padding: 0 var(--release-cell-pad, 8px); }
   .release-row.is-rejected {
     opacity: 0.88;
   }
@@ -329,10 +352,9 @@
   }
   .release-main {
     min-width: 0;
-    display: grid;
-    gap: 4px;
     overflow-wrap: anywhere;
   }
+  .verdict-strip { margin-top: 4px; }
   .release-heading,
   .actions,
   .verdict-strip,
@@ -389,10 +411,7 @@
     font-size: 0.72rem;
     font-weight: 700;
     color: var(--cui-text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .size-val {
     font-family: var(--cui-font-mono);
@@ -436,7 +455,6 @@
     padding-inline: 6px;
   }
   .breakdown-wrap {
-    grid-column: 1 / -1;
     min-width: 0;
   }
   .meta-chip strong,
@@ -533,32 +551,36 @@
     white-space: nowrap;
     text-align: right;
   }
-  @media (max-width: 820px) {
-    .release-row {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-    .release-main {
-      grid-column: 1 / -1;
-    }
-    .release-source-col {
-      flex-direction: row;
+  .mobile-meta { display: none; }
+  @media (max-width: 720px) {
+    .release-row .release-meta-cell { display: none; }
+    .mobile-meta,
+    .mobile-meta .release-source-col,
+    .mobile-meta .release-quality-col {
+      display: flex;
+      flex-flow: row wrap;
       align-items: center;
-      gap: 8px;
+      text-align: start;
+      gap: 4px 6px;
     }
-    .release-quality-col {
-      flex-direction: row;
-      align-items: center;
-      gap: 8px;
-    }
-    .actions {
-      grid-column: 1 / -1;
-      justify-content: flex-start;
-      flex-wrap: wrap;
-    }
+    .mobile-meta { margin-top: 4px; }
+    .actions { flex-wrap: wrap; }
     .actions :global(button) {
-      flex: 1 0 auto;
-      min-height: var(--cui-touch-min);
+      min-width: var(--cui-touch-min, 44px);
+      min-height: var(--cui-touch-min, 44px);
+      padding-inline: 0;
     }
+    .actions span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .release-heading { display: block; }
+    .rank { margin-inline-end: 4px; }
+    .signal-sub { white-space: normal; overflow-wrap: anywhere; }
+    .size-val { white-space: normal; }
   }
   @media (pointer: coarse), (max-width: 720px) {
     .why-btn {

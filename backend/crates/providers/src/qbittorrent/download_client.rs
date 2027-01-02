@@ -77,7 +77,11 @@ impl QBitDownloadClient {
         Arc::clone(&self.sync)
     }
 
-    async fn adopt_duplicate(&self, remote_id: &str, acquisition: &AcquisitionId) -> Result<(), CoreError> {
+    async fn adopt_duplicate(
+        &self,
+        remote_id: &str,
+        acquisition: &AcquisitionId,
+    ) -> Result<(), CoreError> {
         if let Ok(torrent) = self.client.torrent_info(remote_id).await {
             let stale: Vec<&str> = torrent
                 .tags
@@ -92,7 +96,11 @@ impl QBitDownloadClient {
         self.client.add_tags(remote_id, &tag_for(acquisition)).await
     }
 
-    async fn apply_file_selection(&self, remote_id: &str, job: &ClientJob) -> Result<(), CoreError> {
+    async fn apply_file_selection(
+        &self,
+        remote_id: &str,
+        job: &ClientJob,
+    ) -> Result<(), CoreError> {
         for _ in 0..FILE_SELECT_MAX_ATTEMPTS {
             match self.client.torrent_files(remote_id).await {
                 Ok(files) if !files.is_empty() => {
@@ -119,12 +127,16 @@ impl QBitDownloadClient {
                                 }
                             }
                             if !skip.is_empty() {
-                                if let Err(err) = self.client.set_file_priority(remote_id, &skip, 0).await {
+                                if let Err(err) =
+                                    self.client.set_file_priority(remote_id, &skip, 0).await
+                                {
                                     tracing::warn!(hash = remote_id, %err, "qBittorrent: failed to skip unselected files");
                                 }
                             }
                             if !keep.is_empty() {
-                                if let Err(err) = self.client.set_file_priority(remote_id, &keep, 1).await {
+                                if let Err(err) =
+                                    self.client.set_file_priority(remote_id, &keep, 1).await
+                                {
                                     tracing::warn!(hash = remote_id, %err, "qBittorrent: failed to prioritize selected files");
                                 }
                             }
@@ -246,7 +258,8 @@ impl DownloadClient for QBitDownloadClient {
             }
             Locator::DebridItem { .. }
             | Locator::HostedFile { .. }
-            | Locator::HostedFolder { .. } => {
+            | Locator::HostedFolder { .. }
+            | Locator::Stream { .. } => {
                 return Err(CoreError::invalid(
                     "qBittorrent cannot take this locator as a torrent",
                 ))
@@ -436,8 +449,14 @@ mod tests {
             .unwrap();
 
         let body = captured.lock().await.clone();
-        assert!(body.contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "{body}");
-        assert!(body.contains("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), "{body}");
+        assert!(
+            body.contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            "{body}"
+        );
+        assert!(
+            body.contains("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            "{body}"
+        );
         assert!(body.contains("deleteFiles=true"), "{body}");
     }
 

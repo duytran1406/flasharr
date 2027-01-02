@@ -289,6 +289,14 @@ impl Supervisor {
         edit(&mut next);
         match self.repo.save_if_state(&next, current.state).await? {
             SaveOutcome::Saved => {
+                if to == AcquisitionState::Failed && current.state != to {
+                    if let Some(error) = &next.error {
+                        tracing::error!(
+                            acquisition = %next.id, class = ?error.class(), %error,
+                            "acquisition failed"
+                        );
+                    }
+                }
                 self.progress.mark_saved(&next.id);
                 self.after_save(&next);
                 Ok(Applied::Saved(Box::new(next)))

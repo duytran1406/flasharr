@@ -201,4 +201,11 @@
       transform: none;
     }
   }
+  @media (prefers-reduced-transparency: reduce) {
+    .mobile-bottom-nav {
+      background: var(--cui-surface-1);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
 </style>

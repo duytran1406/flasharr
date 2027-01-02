@@ -304,9 +304,15 @@ async fn fetch_segment(
         None => return Ok(()),
     };
     let part = file.part_path();
-    let mut request = task.http.get(file.link().url.expose()).header(
-        header::RANGE,
-        format!("bytes={}-{}", segment.position, segment.end - 1),
+    let link = file.link();
+    let mut request = crate::headers::apply_link_headers(
+        task.http.get(link.url.expose()).header(
+            header::RANGE,
+            format!("bytes={}-{}", segment.position, segment.end - 1),
+        ),
+        link.url.expose(),
+        link.url.expose(),
+        &link.headers,
     );
     if let Some(validator) = if_range_value(file).filter(|value| !value.trim().is_empty()) {
         request = request.header(header::IF_RANGE, validator);
@@ -469,6 +475,8 @@ mod tests {
                 expires_at: None,
                 reusable: true,
                 checksum: None,
+                headers: Vec::new(),
+                stream_kind: flasharr_core::ports::DirectLinkKind::File,
             },
             path,
         ))

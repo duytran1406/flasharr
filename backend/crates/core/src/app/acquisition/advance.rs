@@ -232,9 +232,11 @@ impl Supervisor {
                         .await
                         .map_err(|_| CoreError::unavailable("resolve gate closed"))?;
                     match resolver
-                        .resolve_for_selection(
+                        .resolve_with_context(
                             &acquisition.locator,
+                            acquisition.media.as_ref(),
                             acquisition.target.as_ref(),
+                            Some(acquisition.title.as_str()),
                             acquisition.plan.selected_files(),
                         )
                         .await?

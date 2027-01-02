@@ -22,7 +22,28 @@
   const gpuUsedPct = $derived(
     t.gpuUsedMb != null && t.gpuTotalMb != null && t.gpuTotalMb > 0
       ? Math.max(0, Math.min(100, Math.round((t.gpuUsedMb / t.gpuTotalMb) * 100)))
-      : 0,
+      : null,
+  );
+  const gpuPrimaryLabel = $derived(
+    t.gpuUsedMb != null && t.gpuTotalMb != null && t.gpuTotalMb > 0
+      ? `${(t.gpuUsedMb / 1024).toFixed(1)} / ${(t.gpuTotalMb / 1024).toFixed(1)}`
+      : t.gpuFreeMb != null
+        ? gpuFreeLabel
+        : '—',
+  );
+  const gpuPrimaryUnit = $derived(
+    t.gpuUsedMb != null && t.gpuTotalMb != null && t.gpuTotalMb > 0
+      ? 'GiB used'
+      : t.gpuFreeMb != null
+        ? 'MiB free'
+        : '',
+  );
+  const gpuBarTone = $derived<'normal' | 'hi' | 'max'>(
+    gpuUsedPct != null && gpuUsedPct >= 92
+      ? 'max'
+      : gpuUsedPct != null && gpuUsedPct >= 80
+        ? 'hi'
+        : 'normal',
   );
   const activeLanesCount = $derived((t.gpuLaneJobId ? 1 : 0) + (t.ioLaneJobId ? 1 : 0));
   const creditsLabel = $derived(formatCredits(t.monthlyCredits));
@@ -61,7 +82,7 @@
   }
 
   let root = $state<HTMLElement | null>(null);
-  let shown = $state(false);
+  let shown = $state(true);
   let cellEls = $state<Array<HTMLElement | null>>([null, null, null, null]);
   const lastRoll = [0, 0, 0, 0];
 
@@ -118,19 +139,21 @@
         bind:this={cellEls[0]}
         class="u426-c"
         role="group"
-        aria-label={`Compute / GPU: ${gpuFreeLabel}${t.gpuFreeMb != null ? ' MiB free' : ''} on ${t.gpuName}`}
+        aria-label={`Compute / GPU: ${gpuPrimaryLabel}${gpuPrimaryUnit ? ' ' + gpuPrimaryUnit : ''} on ${t.gpuName}`}
         onpointerenter={() => rollCell(0)}
       >
         <div class="u426-eyebrow eyebrow-split">
           <span class="eyebrow-left">
-            <Cpu size={12} aria-hidden="true" />
+            <Cpu size={13} aria-hidden="true" />
             <span>Compute / GPU</span>
           </span>
-          <Badge tone="info" size="xs" mono>{t.computeDevice}</Badge>
+          <Badge tone={gpuBarTone === 'max' ? 'danger' : gpuBarTone === 'hi' ? 'warning' : 'info'} size="xs" mono>
+            {gpuUsedPct != null ? `${t.computeDevice} · ${gpuUsedPct}%` : t.computeDevice}
+          </Badge>
         </div>
         <div class="u426-primary-row">
           <span class="u426-n" aria-hidden="true">
-            {#each parseParts(gpuFreeLabel) as part, idx (idx)}
+            {#each parseParts(gpuPrimaryLabel) as part, idx (idx)}
               {#if part.isDigit}
                 {@const d = Number(part.ch)}
                 <span class="u426-col">
@@ -143,18 +166,25 @@
               {/if}
             {/each}
           </span>
-          {#if t.gpuFreeMb != null}
-            <span class="u426-unit">MiB free</span>
+          {#if gpuPrimaryUnit}
+            <span class="u426-unit">{gpuPrimaryUnit}</span>
           {/if}
         </div>
         <small class="u426-sec" title={t.gpuName}>
           {t.gpuName}
-          {#if t.gpuUsedMb != null && t.gpuTotalMb != null}
-            · {Math.round(t.gpuUsedMb)}/{Math.round(t.gpuTotalMb)} MiB
+          {#if t.gpuFreeMb != null}
+            · {gpuFreeLabel} MiB free
+          {:else}
+            · Memory usage unavailable
           {/if}
         </small>
         <span class="u426-track" aria-hidden="true">
-          <span class="u426-fill" style:width={`${gpuUsedPct}%`}></span>
+          <span
+            class="u426-fill"
+            class:is-hi={gpuBarTone === 'hi'}
+            class:is-max={gpuBarTone === 'max'}
+            style:width={`${gpuUsedPct ?? 0}%`}
+          ></span>
         </span>
       </div>
     </li>
@@ -291,13 +321,13 @@
         <div class="u426-subgrid">
           <div class="u426-subitem" data-tone={t.publisherReady ? 'success' : 'muted'}>
             <span class="u426-subdot" aria-hidden="true"></span>
-            <span class="u426-sublabel">Pub</span>
+            <span class="u426-sublabel">Auto-publish</span>
             <span class="u426-subval">{t.publisherReady ? 'Ready' : 'Off'}</span>
           </div>
           <div class="u426-subitem" data-tone={t.jellyfinReachable ? 'success' : 'warning'}>
             <span class="u426-subdot" aria-hidden="true"></span>
-            <span class="u426-sublabel">JF</span>
-            <span class="u426-subval">{t.jellyfinReachable ? 'OK' : 'Down'}</span>
+            <span class="u426-sublabel">Jellyfin</span>
+            <span class="u426-subval">{t.jellyfinReachable ? 'Online' : 'Offline'}</span>
           </div>
         </div>
       </div>
@@ -345,23 +375,23 @@
               <span class="v63-gov-k">VRAM</span>
               <b>{fmtMb(t.governor.vramFreeMb)}</b>
             </span>
-            <span class="v63-gov-metric" title="CPU pressure stall information (some avg10)">
-              <span class="v63-gov-k">PSI</span>
+            <span class="v63-gov-metric" title="CPU pressure stall (10s average)">
+              <span class="v63-gov-k">CPU pressure</span>
               <b>{t.governor.cpuSomeAvg10 != null ? `${t.governor.cpuSomeAvg10.toFixed(1)}%` : '—'}</b>
             </span>
           {/if}
           {#if t.wipLedger}
-            <span class="v63-gov-metric" title="Work-in-progress jobs and active mix leases">
+            <span class="v63-gov-metric" title="Active work-in-progress jobs and audio mixing leases">
               <span class="v63-gov-k">WIP</span>
               <b>{t.wipLedger.wipJobs}</b>
               {#if t.wipLedger.activeMixJobs > 0}
-                <span class="v63-gov-sub">({t.wipLedger.activeMixJobs} mix)</span>
+                <span class="v63-gov-sub">({t.wipLedger.activeMixJobs} mixing)</span>
               {/if}
             </span>
           {/if}
           {#if t.pools.length > 0}
-            <span class="v63-gov-metric" title="Total reserved units across scheduler pools">
-              <span class="v63-gov-k">Units</span>
+            <span class="v63-gov-metric" title="Reserved slots across worker pools">
+              <span class="v63-gov-k">Slots</span>
               <b>{totalPoolActive}/{totalPoolCapacity}</b>
               {#if throttledPoolCount > 0}
                 <span class="v63-gov-warn">({throttledPoolCount} throttled)</span>
@@ -384,7 +414,7 @@
 
   .u426-cd {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
     margin: 0;
     padding: 0;
@@ -398,13 +428,24 @@
     display: flex;
   }
 
-  .u426-cd > li + li::before {
+  .u426-cd > li:nth-child(even)::before {
     content: '';
     position: absolute;
     left: 0;
-    top: 12px;
-    bottom: 12px;
+    top: 16px;
+    bottom: 16px;
     width: 1px;
+    background: var(--cui-glass-border);
+    pointer-events: none;
+  }
+
+  .u426-cd > li:nth-child(n + 3)::after {
+    content: '';
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    top: 0;
+    height: 1px;
     background: var(--cui-glass-border);
     pointer-events: none;
   }
@@ -414,11 +455,11 @@
     flex-direction: column;
     align-items: flex-start;
     justify-content: center;
-    gap: 4px;
+    gap: 8px;
     width: 100%;
     min-width: 0;
-    min-height: 86px;
-    padding: 10px 14px;
+    min-height: 122px;
+    padding: 20px 24px;
     color: var(--cui-text-primary);
     text-align: left;
   }
@@ -445,14 +486,12 @@
   .u426-eyebrow {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     width: 100%;
     min-width: 0;
-    font-size: 0.6875rem;
+    font-size: 0.78rem;
     font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--cui-text-tertiary);
+    color: var(--cui-text-secondary);
     white-space: nowrap;
   }
 
@@ -522,13 +561,15 @@
     display: flex;
     flex-direction: column;
     transform: translateY(calc(var(--d, 0) * -26px));
-    transition: transform 1.3s cubic-bezier(0.25, 1.12, 0.4, 1);
-    transition-delay: calc(var(--k, 0) * 70ms);
+    transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(var(--k, 0) * 24ms);
   }
 
   .u426-col > span b {
     display: block;
+    flex: none;
     height: 26px;
+    line-height: 26px;
     padding: 0 0.5px;
     font-weight: inherit;
     text-align: center;
@@ -563,9 +604,9 @@
 
   .u426-track {
     width: 100%;
-    height: 2px;
-    margin-top: 2px;
-    background: var(--cui-line);
+    height: 6px;
+    margin-top: 4px;
+    background: color-mix(in srgb, var(--cui-line) 75%, var(--cui-surface-0));
     border-radius: 999px;
     overflow: hidden;
   }
@@ -575,7 +616,15 @@
     height: 100%;
     background: var(--cui-primary);
     border-radius: 999px;
-    transition: width 0.5s var(--cui-ease-out);
+    transition: width 0.4s var(--cui-ease-out), background-color 0.25s ease;
+  }
+
+  .u426-fill.is-hi {
+    background: var(--cui-warning);
+  }
+
+  .u426-fill.is-max {
+    background: var(--cui-danger);
   }
 
   .u426-subgrid {
@@ -648,10 +697,10 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 14px;
-    padding: 8px 14px;
+    gap: 10px 18px;
+    padding: 12px 24px;
     border-top: 1px solid var(--cui-glass-border);
-    background: color-mix(in srgb, var(--cui-surface-2) 60%, transparent);
+    background: color-mix(in srgb, var(--cui-surface-2) 68%, transparent);
   }
 
   .v63-pools {
@@ -759,9 +808,9 @@
 
   .v63-gov-k {
     color: var(--cui-text-tertiary);
-    text-transform: uppercase;
-    font-size: 9.5px;
-    letter-spacing: 0.04em;
+    font-family: var(--cui-font-body);
+    font-size: 11px;
+    font-weight: 500;
   }
 
   .v63-gov-sub {

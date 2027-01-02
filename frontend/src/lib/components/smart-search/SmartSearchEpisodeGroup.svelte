@@ -1,29 +1,23 @@
 <!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
-  import { Badge, Button, Disclosure, libraryStatusBadge, navigateDisclosure } from '@media-set/core-ui';
+  import { Badge, Button, libraryStatusBadge, navigateDisclosure } from '@media-set/core-ui';
   import { Link2, Package } from 'lucide-svelte';
   import { getPosterUrl } from '$lib/services/tmdb';
   import SmartSearchReleaseRow from './SmartSearchReleaseRow.svelte';
   import {
     episodeReleaseRow,
-    matchesSourceFilter,
-    rankReleases,
-    seasonPackageReleases,
     type RawSearchResult,
     type SmartSearchEpisodeGroupLike,
-    type SmartSearchSeasonLike,
-    type SourceFilter,
   } from './resultUtils';
 
   interface Props {
     /** One `episodes_grouped` entry, or the synthetic `episode_number: "PACKS"` entry for season packs. */
     ep: SmartSearchEpisodeGroupLike;
     season: number;
-    seasonData?: SmartSearchSeasonLike;
+    releases: RawSearchResult[];
     expanded?: boolean;
     isDownloaded?: boolean;
-    source?: SourceFilter;
-    includePackages?: boolean;
+    recommend?: boolean;
     onToggle?: () => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
@@ -33,11 +27,10 @@
   let {
     ep,
     season,
-    seasonData,
+    releases,
     expanded = false,
     isDownloaded = false,
-    source = 'all',
-    includePackages = true,
+    recommend = true,
     onToggle,
     onDownload,
     onDetails,
@@ -50,28 +43,7 @@
     typeof ep.episode_number === 'number' ? ep.episode_number : undefined,
   );
 
-  // Files inside season packs that cover this episode are offered next to the single-episode releases.
-  const packageReleases = $derived(
-    includePackages && seasonData ? seasonPackageReleases(seasonData, source, numericEpisode) : [],
-  );
-  const releases = $derived(
-    rankReleases([
-      ...(ep.files ?? []).filter((file: RawSearchResult) => matchesSourceFilter(file, source)),
-      ...packageReleases,
-    ]),
-  );
-  const row = $derived(
-    episodeReleaseRow(
-      season,
-      { ...ep, files: releases },
-      source,
-      isDownloaded
-        ? new Set([
-            `S${String(season).padStart(2, '0')}E${String(ep.episode_number).padStart(2, '0')}`,
-          ])
-        : new Set(),
-    ),
-  );
+  const row = $derived(episodeReleaseRow(season, ep, releases, isDownloaded));
   const isPacks = $derived(ep.episode_number === 'PACKS');
   const hasUnverifiedPack = $derived(
     isPacks && releases.some((r) => !(r.packFiles?.length || r.coveredEpisodes?.length)),
@@ -88,17 +60,15 @@
 
   /** Tag a release with the episode it is grabbed for, so the download is attributed to it. */
   function withEpisodeContext(release: RawSearchResult): RawSearchResult {
-    const episode = isPacks
-      ? release.coveredEpisodes?.length === 1
-        ? release.coveredEpisodes[0]
-        : undefined
-      : numericEpisode;
-    return episode === undefined ? release : { ...release, _episodeContext: { season, episode } };
+    if (isPacks) return { ...release, _grabTarget: { kind: 'season', season } };
+    return numericEpisode === undefined
+      ? release
+      : { ...release, _grabTarget: { kind: 'episode', season, episode: numericEpisode } };
   }
   const panelId = $props.id();
 </script>
 
-<div class="episode-row" class:is-packs={isPacks} class:is-downloaded={row.downloaded}>
+<tbody><tr class="episode-row"><td colspan="4">
   <button
     class="episode-trigger u044-q"
     type="button"
@@ -158,54 +128,41 @@
     </span>
     <span class="cui-disclosure-trigger-pm" aria-hidden="true"></span>
   </button>
-  <Disclosure bodyOnly id={panelId} open={expanded}>
-    <div class="release-list">
-      {#if isPacks}
-        {#if hasVerifiedPack && !hasUnverifiedPack}
-          <p class="pack-note is-verified">
-            Verified pack manifests from Debrid. Expand <strong>Contents</strong> on any batch to
-            inspect or grab individual episodes.
-          </p>
-        {:else}
-          <p class="pack-note">
-            Pack titles do not verify episode coverage. Inspect contents before downloading.
-          </p>
-        {/if}
-      {/if}
-      {#each releases as release, index (`${release.download_ref ?? release.info_hash ?? release.url ?? release.name ?? 'rel'}-${index}`)}
-        <SmartSearchReleaseRow
-          file={withEpisodeContext(release)}
-          rank={index + 1}
-          onDownload={(file, event) => onDownload?.(file, event)}
-          {onDetails}
-        />
-      {/each}
-      {#if !isPacks}
-        <div class="manual-url-action">
-          <Button size="sm" variant="ghost" onclick={() => onManualAdd?.()}
-            ><Link2 size={15} aria-hidden="true" /> Add Fshare URL</Button
-          >
-        </div>
-      {/if}
-    </div>
-  </Disclosure>
-</div>
+</td></tr></tbody>
+<tbody id={panelId} hidden={!expanded} data-disclosure-body>
+{#if expanded && isPacks}
+  <tr><td colspan="4"><p class="pack-note" class:is-verified={hasVerifiedPack && !hasUnverifiedPack}>
+    {#if hasVerifiedPack && !hasUnverifiedPack}
+      Verified pack manifests from Debrid. Expand <strong>Contents</strong> on any batch to
+      inspect or grab individual episodes.
+    {:else}
+      Pack titles do not verify episode coverage. Inspect contents before downloading.
+    {/if}
+  </p></td></tr>
+{/if}
+{#if expanded}
+  {#each releases as release, index (`${release.download_ref ?? release.info_hash ?? release.url ?? release.name ?? 'rel'}-${index}`)}
+    <SmartSearchReleaseRow
+      file={withEpisodeContext(release)} rank={index + 1} {recommend}
+      onDownload={onDownload && ((file, event) => onDownload?.(file, event))} {onDetails}
+    />
+  {/each}
+{/if}
+{#if expanded && !isPacks && onManualAdd}
+<tr>
+  <td colspan="4" class="manual-url-action">
+    <Button size="sm" variant="ghost" onclick={() => onManualAdd?.()}
+      ><Link2 size={15} aria-hidden="true" /> Add Fshare URL</Button
+    >
+  </td>
+</tr>
+{/if}
+</tbody>
 
 <style>
-  .episode-row {
-    border: 1px solid var(--cui-line);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-sm);
-    background: color-mix(in srgb, var(--cui-surface-2) 65%, transparent);
-    overflow: hidden;
-  }
-  .episode-row.is-packs {
-    border-color: color-mix(in srgb, var(--cui-warning) 35%, var(--cui-line));
-    box-shadow: inset 2px 0 color-mix(in srgb, var(--cui-warning) 60%, transparent);
-  }
-  .episode-row.is-downloaded {
-    border-color: color-mix(in srgb, var(--cui-success) 32%, var(--cui-line));
-    box-shadow: inset 2px 0 color-mix(in srgb, var(--cui-success) 55%, transparent);
+  .episode-row td {
+    padding: 0;
+    border-bottom: 1px solid var(--cui-line);
   }
   .episode-trigger {
     display: flex;
@@ -299,11 +256,6 @@
   }
   .ep-meta-row .sep {
     color: var(--cui-text-tertiary);
-  }
-  .release-list {
-    border-top: 1px solid var(--cui-line);
-    background: color-mix(in srgb, var(--cui-surface-0) 78%, var(--cui-surface-1));
-    padding: 4px 10px 8px;
   }
   .pack-note {
     color: var(--cui-warning);

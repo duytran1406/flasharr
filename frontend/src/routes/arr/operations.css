@@ -182,11 +182,14 @@
 
 .ops-page .table-shell {
   min-width: 0;
-  min-height: calc(var(--cui-table-thead-h) + var(--cui-table-slots, 8) * var(--cui-table-row-h));
+  height: min(calc(var(--cui-table-thead-h) + var(--cui-table-slots, 12) * var(--cui-table-row-h)), calc(100dvh - 15rem));
   box-sizing: border-box;
   overflow-x: auto;
-  overflow-y: visible;
-  overscroll-behavior-x: contain;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--cui-primary) 35%, transparent) transparent;
+  scrollbar-width: thin;
   background: var(--cui-surface-1);
 }
 
@@ -273,7 +276,7 @@
     min-height: var(--cui-touch-min);
   }
 }
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .ops-page {
     margin: var(--cui-space-sm);
   }
@@ -642,7 +645,7 @@
   font-family: var(--cui-font-mono);
   font-size: var(--cui-text-xs);
 }
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .ops-page .table-shell {
     min-height: 0;
   }

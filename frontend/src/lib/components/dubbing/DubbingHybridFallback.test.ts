@@ -1,6 +1,5 @@
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
-import DubbingHandoverModalSource from './DubbingHandoverModal.svelte?raw';
 import DubbingWizardModalSource from './DubbingWizardModal.svelte?raw';
 import DubbingQueueTable from './DubbingQueueTable.svelte';
 import DubbingRuntimeSettingsModalSource from './DubbingRuntimeSettingsModal.svelte?raw';
@@ -269,12 +268,7 @@ describe('Dubarr V4.3.0 Hybrid UNKNOWN Auto-Fallback UI', () => {
     expect(DubbingRuntimeSettingsModalSource).toContain('autocomplete="new-password"');
   });
 
-  it('enforces thin wrapper and no legacy voice-mapping mutations on DubbingHandoverModal/DubbingWizardModal and DubbingSettingsCard', () => {
-    expect(DubbingHandoverModalSource).toContain("import DubbingWizardModal from './DubbingWizardModal.svelte'");
-    expect(DubbingHandoverModalSource).toContain('<DubbingWizardModal />');
-    expect(DubbingHandoverModalSource).not.toContain('saveVoiceMapping');
-    expect(DubbingHandoverModalSource).not.toContain('resolveVoiceMapping');
-    expect(DubbingHandoverModalSource).not.toContain('voice_mapping_revision');
+  it('enforces no legacy voice-mapping mutations on DubbingWizardModal and DubbingSettingsCard', () => {
 
     expect(DubbingWizardModalSource).not.toContain('saveVoiceMapping');
     expect(DubbingWizardModalSource).not.toContain('resolveVoiceMapping');

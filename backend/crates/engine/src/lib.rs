@@ -14,6 +14,8 @@
 pub mod bt;
 mod client;
 mod content;
+pub mod headers;
+pub mod hls;
 mod job;
 mod limits;
 mod progress;

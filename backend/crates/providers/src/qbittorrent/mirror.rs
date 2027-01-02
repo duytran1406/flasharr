@@ -191,10 +191,9 @@ impl Mirror {
     }
 
     /// Converts qBittorrent `/api/v2/torrents/files` entries into normalized
-    /// [`ClientFileSnapshot`] values, stripping a leading `{torrent_name}/`
-    /// folder prefix when all files share that single wrapper directory.
-    pub fn files_to_snapshots(torrent_name: &str, files: &[TorrentFile]) -> Vec<ClientFileSnapshot> {
-        let wrapper = torrent_name.trim().replace('\\', "/");
+    /// [`ClientFileSnapshot`] values relative to the torrent's content directory.
+    pub fn files_to_snapshots(root: &str, files: &[TorrentFile]) -> Vec<ClientFileSnapshot> {
+        let wrapper = root.trim().replace('\\', "/");
         let wrapper_prefix = (!wrapper.is_empty()).then(|| format!("{}/", wrapper.trim_end_matches('/')));
         files
             .iter()
@@ -340,10 +339,23 @@ fn make_item(
         })
     };
     let title = (!torrent.name.trim().is_empty()).then(|| torrent.name.trim().to_owned());
+    let acquisition = acquisition_from_tags(&torrent.tags);
+    let mut state = state::map(torrent);
+    // maindata can finish before torrents/files. Neither events nor recovery
+    // snapshots may start placement with an empty or stale file list.
+    if acquisition.is_some()
+        && state == ClientItemState::Finished
+        && (files.is_empty()
+            || files
+                .iter()
+                .any(|f| f.selected && !f.ready && f.total_bytes != Some(0)))
+    {
+        state = ClientItemState::Downloading;
+    }
     ClientItem {
         reference,
-        acquisition: acquisition_from_tags(&torrent.tags),
-        state: state::map(torrent),
+        acquisition,
+        state,
         progress: state::progress_of(torrent),
         content_path,
         files,

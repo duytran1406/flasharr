@@ -70,6 +70,8 @@ impl FshareResolver {
             // on the same URL within the session lifetime.
             reusable: true,
             checksum: None,
+            headers: Vec::new(),
+            stream_kind: flasharr_core::ports::DirectLinkKind::File,
         })
     }
 

@@ -20,9 +20,10 @@ use crate::http::{
     dto::dubbing::{
         DubbingBatchesQuery, DubbingBulkQueueRequestDto, DubbingConfigDto, DubbingExportQuery,
         DubbingHandoverContextDto, DubbingJobsQuery, DubbingRefreshQuery,
-        DubbingResolveMappingQuery, DubbingRetryJobQuery, DubbingTitlesQuery,
-        DubbingVoiceRecommendationsQuery, DubbingVoiceSampleQuery, DubbingVoicesQuery,
-        ExpandDubbingScopeRequest, SyncRosterRequestDto, UpdateDubbingConfigRequest,
+        DubbingResolveMappingQuery, DubbingRetryJobQuery, DubbingTitleSubtitlesQuery,
+        DubbingTitlesQuery, DubbingVoiceRecommendationsQuery, DubbingVoiceSampleQuery,
+        DubbingVoicesQuery, ExpandDubbingScopeRequest, SyncRosterRequestDto,
+        UpdateDubbingConfigRequest,
     },
     error::ApiError,
     extract::{ApiJson, ApiPath, ApiQuery},
@@ -1308,6 +1309,86 @@ pub async fn remix_job(
         state
             .dubbing()?
             .proxy_json(DubbingMethod::Post, &path, body.map(|Json(v)| v))
+            .await?,
+    ))
+}
+
+pub async fn evolve_title(
+    State(state): State<AppState>,
+    ApiPath(scope_key): ApiPath<String>,
+    body: Option<Json<Value>>,
+) -> Result<Response, ApiError> {
+    let key = validate_segment(&scope_key, "scope_key")?;
+    let path = format!("/api/v1/titles/{key}/evolve");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Post, &path, body.map(|Json(v)| v))
+            .await?,
+    ))
+}
+
+pub async fn list_title_subtitles(
+    State(state): State<AppState>,
+    ApiPath(scope_key): ApiPath<String>,
+    ApiQuery(q): ApiQuery<DubbingTitleSubtitlesQuery>,
+) -> Result<Response, ApiError> {
+    let key = validate_segment(&scope_key, "scope_key")?;
+    let mut pairs = Vec::new();
+    if let Some(lang) = q.lang {
+        let trimmed = lang.trim().to_owned();
+        if !trimmed.is_empty() {
+            pairs.push(("lang", trimmed));
+        }
+    }
+    if let Some(origin) = q.origin {
+        let trimmed = origin.trim().to_owned();
+        if !trimmed.is_empty() {
+            pairs.push(("origin", trimmed));
+        }
+    }
+    let path = append_query(&format!("/api/v1/titles/{key}/subtitles"), pairs);
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Get, &path, None)
+            .await?,
+    ))
+}
+
+pub async fn approve_title_subtitle(
+    State(state): State<AppState>,
+    ApiPath((scope_key, entry_id)): ApiPath<(String, u64)>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Response, ApiError> {
+    let key = validate_segment(&scope_key, "scope_key")?;
+    let path = format!("/api/v1/titles/{key}/subtitles/{entry_id}/approve");
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Patch, &path, Some(body))
+            .await?,
+    ))
+}
+
+pub async fn job_archived_vi_srt(
+    State(state): State<AppState>,
+    ApiPath(job_id): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    let id = validate_segment(&job_id, "job_id")?;
+    let path = format!("/api/v1/jobs/{id}/subtitles/vi.srt");
+    let res = state.dubbing()?.proxy_bytes(&path).await?;
+    Ok(binary_response(res, "application/x-subrip; charset=utf-8"))
+}
+
+pub async fn generate_subtitles(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Response, ApiError> {
+    Ok(json_response(
+        state
+            .dubbing()?
+            .proxy_json(DubbingMethod::Post, "/api/v1/subtitles/generate", Some(body))
             .await?,
     ))
 }

@@ -325,8 +325,8 @@ export interface PaginatedResult<T> {
   end: number;
 }
 
-export const OPS_PAGE_SIZE_DEFAULT = 8;
-export const OPS_PAGE_SIZE_OPTIONS = [8, 16, 25, 50] as const;
+export const OPS_PAGE_SIZE_DEFAULT = 12;
+export const OPS_PAGE_SIZE_OPTIONS = [12, 18, 24, 50] as const;
 
 /**
  * Computes stable visual row slots so multi-page last pages stay locked without
@@ -340,7 +340,7 @@ export function computeTableSlots(
   const safePage = Math.max(1, Math.trunc(pageSize));
   const safeTotal = Math.max(0, Math.trunc(totalItems));
   if (safeTotal === 0) return 0;
-  return totalPages > 1 ? safePage : Math.min(safePage, safeTotal);
+  return safePage;
 }
 
 /**

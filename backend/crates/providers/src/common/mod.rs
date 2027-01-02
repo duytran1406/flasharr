@@ -1,6 +1,8 @@
 //! Helpers every provider uses. A provider module may import from here, never
 //! from another provider (ARCHITECTURE section 2).
 
+pub mod circuit_breaker;
+pub mod host_pool;
 pub mod http;
 pub mod net_guard;
 

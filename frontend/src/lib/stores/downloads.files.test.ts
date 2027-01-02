@@ -4,8 +4,8 @@ import type { EventItem } from '$lib/api/generated/EventItem';
 import type { TopicHandlers } from '$lib/api/socket';
 import { buildTitleBatchGroups } from '$lib/components/downloads/batchHierarchy';
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), subscribe: vi.fn() }));
-vi.mock('$lib/api/client', () => ({ get: vi.fn(), del: vi.fn(), post: mocks.post }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), subscribe: vi.fn() }));
+vi.mock('$lib/api/client', () => ({ get: mocks.get, del: vi.fn(), post: mocks.post }));
 vi.mock('$lib/api/socket', () => ({ realtime: () => ({ subscribe: mocks.subscribe }) }));
 vi.mock('./arr', () => ({ fetchLibraryOverview: vi.fn() }));
 vi.mock('./toasts', () => ({ toasts: { success: vi.fn(), error: vi.fn() } }));
@@ -68,6 +68,22 @@ beforeEach(() => {
   handlers = (mocks.subscribe.mock.calls.at(-1)?.[1] ?? handlers) as TopicHandlers;
 });
 
+it('sends the selected season and exact paths for a direct pack grab', async () => {
+  const target = { kind: 'season', season: 3 } as const;
+  const selected_files = ['Season 3/07.mkv', 'Season 3/08.mkv'];
+  mocks.post.mockResolvedValueOnce({ ...snapshot, target });
+  await downloadStore.addDownload({
+    url: 'https://example.org/show.torrent',
+    tmdb: { media_type: 'tv', title: "Chi's Sweet Adventure", tvdb_id: 332463, season: 3 },
+    selected_files,
+  });
+  expect(mocks.post).toHaveBeenCalledWith(
+    '/api/acquisitions',
+    expect.objectContaining({ target, selected_files }),
+  );
+  expect(downloadStore.allTasks.get('pack')?.target).toEqual(target);
+});
+
 it('propagates live file checkpoints; legacy events preserve them without copying parent progress', () => {
   const changedFiles = files.map((file, index) =>
     index === 1
@@ -102,6 +118,34 @@ it('propagates live file checkpoints; legacy events preserve them without copyin
   expect(
     buildTitleBatchGroups([task])[0]!.seasons![0]!.episodes.map((leaf) => leaf.task.state),
   ).toEqual(['COMPLETED', 'IMPORTING']);
+  expect(mocks.post).not.toHaveBeenCalled();
+});
+
+it('loads the parent error once when a pack fails over WebSocket', async () => {
+  const error = { class: 'permanent', message: 'Not a video file' };
+  mocks.get.mockResolvedValueOnce({ ...snapshot, state: 'failed', error });
+  const event = {
+    kind: 'acquisition_changed',
+    id: 'pack',
+    state: 'failed',
+    progress: null,
+    step_index: 0,
+    step_total: 1,
+    fallback_reason: null,
+    files,
+  } as const;
+  handlers.onEvents([
+    { seq: 1, event },
+    { seq: 2, event },
+  ]);
+  expect(mocks.get).toHaveBeenCalledExactlyOnceWith('/api/acquisitions/pack');
+  await vi.waitFor(() =>
+    expect(downloadStore.allTasks.get('pack')?.error_message).toBe(error.message),
+  );
+});
+
+it('never retries the whole batch when a failed job has already resumed', async () => {
+  expect((await downloadStore.retryBatch('season', ['pack'])).success).toBe(false);
   expect(mocks.post).not.toHaveBeenCalled();
 });
 

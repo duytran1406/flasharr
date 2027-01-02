@@ -3,6 +3,7 @@ import type { RawSearchResult } from '../smart-search/resultUtils';
 import {
   buildSmartGrabPlan,
   collectSeasonPackCandidates,
+  grabSelection,
   uniqueGrabFiles,
   type SmartGrabSeasonInput,
 } from './smartGrabUtils';
@@ -24,6 +25,45 @@ const balanced = (input: SmartGrabSeasonInput[], options = {}) =>
   )!;
 
 describe('Smart Grab season coverage', () => {
+  it('sends one S03 target for merged episode queries, but keeps a single episode narrow', () => {
+    const episodes = Array.from({ length: 12 }, (_, i) => i + 1);
+    const release: RawSearchResult = {
+      ...file('erai'),
+      coverage: { kind: 'episodes', season: 3, episodes },
+    };
+    const entries = balanced([
+      {
+        ...season(
+          episodes.map(() => release),
+          12,
+        ),
+        season: 3,
+      },
+    ]).files;
+    expect(uniqueGrabFiles(entries)).toHaveLength(1);
+    expect(grabSelection(entries)).toEqual({ target: { kind: 'season', season: 3 } });
+    expect(grabSelection([entries[6]])).toEqual({
+      target: { kind: 'episode', season: 3, episode: 7 },
+    });
+    expect(uniqueGrabFiles([...entries, { ...entries[0], seasonNum: 1 }])).toHaveLength(2);
+    release.packFiles = episodes.map((n) => ({
+      path: `Show - ${n}.mkv`, name: `Show - ${n}.mkv`, size_bytes: 100, episodes: [],
+    }));
+    expect(grabSelection(entries)).toEqual({ target: { kind: 'season', season: 3 } });
+    release.packFiles = [1, 3].map((season) => ({
+      path: `Season ${season}/07.mkv`,
+      name: '07.mkv',
+      size_bytes: 100,
+      season,
+      episodes: [7, 8],
+    }));
+    expect(grabSelection(entries.slice(6, 9))).toBeNull();
+    expect(grabSelection(entries.slice(6, 8))).toEqual({
+      target: { kind: 'season', season: 3 },
+      selected_files: ['Season 3/07.mkv'],
+    });
+  });
+
   it('combines independent providers against the full known season, exposing gaps', () => {
     const input = [
       season([file('fshare-1', 'fshare'), file('torrent-2'), file('debrid-3', 'debrid')]),

@@ -1,5 +1,8 @@
 <script lang="ts">
   import {
+    Archive,
+    ArrowLeft,
+    AudioLines,
     Captions,
     CaptionsOff,
     CircleAlert,
@@ -13,10 +16,27 @@
     Sparkles,
     TextSearch,
     TriangleAlert,
+    Wand2,
     X,
   } from 'lucide-svelte';
   import { untrack } from 'svelte';
   import { Badge, Button, Modal } from '@media-set/core-ui';
+  import {
+    canonicalScopeKey,
+    dubbingVoicesBibleHref,
+    evolveDubbingTitle,
+    fetchDubbingTitle,
+    fetchDubbingTitleSubtitles,
+    formatDubbingApiError,
+    type DubbingUnifiedTitle,
+    type TitleSubtitleArchiveItem,
+  } from '$lib/api/dubbing';
+  import TitleBibleStatusPill from '$lib/components/dubbing/TitleBibleStatusPill.svelte';
+  import SubtitleAiGenerateTab, {
+    type MissingSeasonEpisodeTarget,
+  } from '$lib/components/subtitles/SubtitleAiGenerateTab.svelte';
+  import SubtitleBibleSyncBanner from '$lib/components/subtitles/SubtitleBibleSyncBanner.svelte';
+  import TitleSubtitleArchivePanel from '$lib/components/subtitles/TitleSubtitleArchivePanel.svelte';
   import { formatDiskSize } from '$lib/stores/arr';
   import {
     formatProviderName,
@@ -40,6 +60,15 @@
     season?: number | null;
     episode?: number | null;
     hasFile?: boolean;
+    canonicalPath?: string | null;
+    mediaType?: 'tv' | 'movie' | string | null;
+    seasonMissingEpisodes?: MissingSeasonEpisodeTarget[];
+    initialTab?: 'tracks' | 'ai' | 'archive';
+    onOpenJob?: (jobId: string) => void;
+    onReturnToWizard?: () => void;
+    onStartDubbing?: () => void;
+    embedded?: boolean;
+    onSubtitlesChanged?: () => void;
   }
 
   let {
@@ -53,15 +82,46 @@
     season = null,
     episode = null,
     hasFile = false,
+    canonicalPath = null,
+    mediaType = null,
+    seasonMissingEpisodes = [],
+    initialTab = 'tracks',
+    onOpenJob,
+    onReturnToWizard,
+    onStartDubbing,
+    embedded = false,
+    onSubtitlesChanged,
   }: Props = $props();
 
   type LangFilter = 'both' | 'vi' | 'en';
+  type HubTab = 'tracks' | 'ai' | 'archive';
 
+  let activeTab = $state<HubTab>('tracks');
   let langFilter = $state<LangFilter>('both');
   let includeHi = $state(false);
   let forceAuto = $state(false);
   let activeProvider = $state<string>('all');
   let lastOpenedTarget = '';
+
+  // Dubarr v8.2 Series Bible & Subtitle Archive context
+  let dubbingTitle = $state<DubbingUnifiedTitle | null>(null);
+  let archiveItems = $state<TitleSubtitleArchiveItem[]>([]);
+  let dubbingContextLoading = $state(false);
+  let evolvingPill = $state(false);
+  let showSyncBanner = $state(false);
+
+  const resolvedMediaType = $derived.by(() => {
+    if (mediaType) return mediaType;
+    if (seriesId != null && seriesId > 0) return 'tv';
+    if (season != null || episode != null) return 'tv';
+    if (movieId != null && movieId > 0) return 'movie';
+    return 'tv';
+  });
+
+  const scopeKey = $derived(canonicalScopeKey(resolvedMediaType, tmdbId));
+  const bibleHref = $derived(
+    scopeKey ? dubbingVoicesBibleHref({ scopeKey, title }) : null,
+  );
 
   const validFileId = $derived(fileId != null && fileId > 0 ? fileId : null);
   const validMovieId = $derived(movieId != null && movieId > 0 ? movieId : null);
@@ -101,21 +161,87 @@
     });
   });
 
+  async function loadDubbingContext(key: string | null) {
+    if (!key) {
+      dubbingTitle = null;
+      archiveItems = [];
+      return;
+    }
+    dubbingContextLoading = true;
+    try {
+      const [titleRes, subsRes] = await Promise.allSettled([
+        fetchDubbingTitle(key),
+        fetchDubbingTitleSubtitles(key),
+      ]);
+      dubbingTitle = titleRes.status === 'fulfilled' ? titleRes.value : null;
+      archiveItems =
+        subsRes.status === 'fulfilled' && Array.isArray(subsRes.value.subtitles)
+          ? subsRes.value.subtitles
+          : [];
+    } finally {
+      dubbingContextLoading = false;
+    }
+  }
+
+  async function handlePillEvolve() {
+    if (!scopeKey || evolvingPill) return;
+    evolvingPill = true;
+    try {
+      const res = await evolveDubbingTitle(scopeKey, {
+        use_flasharr: true,
+        include_approved_generated: true,
+      });
+      if (res.cooldown_active) {
+        toasts.info('Bible was updated recently (cooldown active).');
+      } else {
+        toasts.success('Series Bible updated from VI subtitles.');
+      }
+      await loadDubbingContext(scopeKey);
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Could not evolve Series Bible.'));
+    } finally {
+      evolvingPill = false;
+    }
+  }
+
+  function handleTabKeydown(event: KeyboardEvent) {
+    const order: HubTab[] = ['tracks', 'ai', 'archive'];
+    const idx = order.indexOf(activeTab);
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      activeTab = order[(idx + 1) % order.length];
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      activeTab = order[(idx - 1 + order.length) % order.length];
+    }
+  }
+
+  function openBibleLink() {
+    if (bibleHref && typeof window !== 'undefined') {
+      window.location.href = bibleHref;
+    }
+  }
+
   $effect(() => {
-    if (!open) {
+    if (!open && !embedded) {
       lastOpenedTarget = '';
+      showSyncBanner = false;
       return;
     }
     const id = validFileId;
-    const targetKey = `${id ?? 'none'}:${validMovieId ?? 'none'}:${validSeriesId ?? 'none'}:${season ?? 's'}:${episode ?? 'e'}`;
+    const key = scopeKey;
+    const targetKey = `${id ?? 'none'}:${validMovieId ?? 'none'}:${validSeriesId ?? 'none'}:${season ?? 's'}:${episode ?? 'e'}:${key ?? 'nokey'}`;
     if (targetKey !== lastOpenedTarget) {
       lastOpenedTarget = targetKey;
       untrack(() => {
+        activeTab = initialTab;
         activeProvider = 'all';
+        showSyncBanner = false;
         subtitlesStore.clearSearchState();
         if (id !== null) {
           void subtitlesStore.loadFileTracks(id);
         }
+        void loadDubbingContext(key);
       });
     }
   });
@@ -196,9 +322,18 @@
       return;
     }
     const downloadedCount = outcomes.filter((o) => o.status === 'downloaded').length;
+    const downloadedVi = outcomes.some(
+      (o) =>
+        o.status === 'downloaded' &&
+        (normalizeSubtitleLang(o.language) ?? o.language.toLowerCase()) === 'vi',
+    );
     const satisfiedCount = outcomes.filter((o) => o.status !== 'missing').length;
     if (downloadedCount > 0) {
       toasts.success(`Downloaded ${downloadedCount} subtitle sidecar(s)`);
+      if (downloadedVi && scopeKey) {
+        showSyncBanner = true;
+      }
+      onSubtitlesChanged?.();
     } else if (satisfiedCount === outcomes.length) {
       toasts.info('VI and EN subtitles are already present');
     } else {
@@ -224,10 +359,15 @@
     if (validFileId === null) return;
     const record = await subtitlesStore.downloadCandidate(validFileId, candidate);
     if (record) {
-      const langUpper = (normalizeSubtitleLang(record.language) ?? record.language).toUpperCase();
+      const norm = normalizeSubtitleLang(record.language) ?? record.language.toLowerCase();
+      const langUpper = norm.toUpperCase();
       toasts.success(
         `Saved ${langUpper} .${record.format.toLowerCase()} sidecar via ${formatProviderName(candidate.provider)}`,
       );
+      if (norm === 'vi' && scopeKey) {
+        showSyncBanner = true;
+      }
+      onSubtitlesChanged?.();
     } else if (subtitlesStore.downloadError) {
       toasts.error(subtitlesStore.downloadError);
     }
@@ -236,47 +376,55 @@
   const epCode = $derived(formatEpisodeCode(season, episode));
 </script>
 
-<Modal
-  {open}
-  {onClose}
-  maxWidth="940px"
-  accent="var(--cui-primary)"
-  ariaLabel={`Subtitles manager for ${title}`}
->
-  {#snippet header()}
-    <div class="header-main">
-      <div class="header-title-row">
-        <Captions class="header-icon" size={20} aria-hidden="true" />
-        <h2 class="modal-title">{title}</h2>
-      </div>
-      <div class="header-telemetry">
-        {#if validFileId !== null}
-          <Badge variant="default" size="xs">FILE #{validFileId}</Badge>
-        {:else if validMovieId !== null}
-          <Badge variant="default" size="xs">MOVIE #{validMovieId}</Badge>
-        {:else if validSeriesId !== null}
-          <Badge variant="default" size="xs">SERIES #{validSeriesId}</Badge>
-        {/if}
-        {#if epCode}
-          <Badge variant="episode" size="xs">{epCode}</Badge>
-        {/if}
-        {#if tmdbId}
-          <Badge variant="default" size="xs">TMDB #{tmdbId}</Badge>
-        {/if}
-        {#if tracks?.quality_name}
-          <Badge variant="quality" size="xs">{tracks.quality_name}</Badge>
-        {/if}
-        {#if tracks && tracks.size_bytes > 0}
-          <Badge variant="default" size="xs">{formatDiskSize(tracks.size_bytes)}</Badge>
-        {/if}
-      </div>
-    </div>
-    <button type="button" class="close-btn" onclick={onClose} aria-label="Close subtitle manager">
-      <X size={20} aria-hidden="true" />
-    </button>
-  {/snippet}
-
+{#snippet hubBody()}
   <div class="subtitle-modal-content">
+
+    <div
+      class="hub-tablist"
+      role="tablist"
+      aria-label="Subtitle Hub sections"
+      tabindex="0"
+      onkeydown={handleTabKeydown}
+    >
+      <button
+        type="button"
+        role="tab"
+        class="hub-tab"
+        class:active={activeTab === 'tracks'}
+        aria-selected={activeTab === 'tracks'}
+        onclick={() => (activeTab = 'tracks')}
+        data-testid="subtitle-tab-tracks"
+      >
+        <Search size={14} aria-hidden="true" />
+        1. Tracks &amp; Find
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="hub-tab"
+        class:active={activeTab === 'ai'}
+        aria-selected={activeTab === 'ai'}
+        onclick={() => (activeTab = 'ai')}
+        data-testid="subtitle-tab-ai"
+      >
+        <Wand2 size={14} aria-hidden="true" />
+        2. AI Generate (Dubarr)
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="hub-tab"
+        class:active={activeTab === 'archive'}
+        aria-selected={activeTab === 'archive'}
+        onclick={() => (activeTab = 'archive')}
+        data-testid="subtitle-tab-archive"
+      >
+        <Archive size={14} aria-hidden="true" />
+        3. Archive ({archiveItems.length})
+      </button>
+    </div>
+
+    {#if activeTab === 'tracks'}
     {#if validFileId !== null}
       <!-- Probed Stream & Stored Subtitle Inventory -->
       <section class="inventory-panel">
@@ -597,9 +745,17 @@
           <p class="empty-title">No matching subtitle candidates found</p>
           <p class="empty-hint">
             Toggle <strong>HI / SDH</strong> or switch language filter between <strong>VI</strong>
-            and <strong>EN</strong>, or add OpenSubtitles / Subdl credentials in Settings →
-            Integrations.
+            and <strong>EN</strong>, or generate Vietnamese subtitles with Dubarr AI using the
+            existing Series Bible.
           </p>
+          <Button
+            variant="primary"
+            size="sm"
+            onclick={() => (activeTab = 'ai')}
+          >
+            <Wand2 size={15} aria-hidden="true" />
+            No VI sub found — Generate with Dubarr AI
+          </Button>
         </div>
       {:else}
         <div class="empty-candidates">
@@ -612,10 +768,152 @@
         </div>
       {/if}
     </section>
+    {:else if activeTab === 'ai'}
+      <SubtitleAiGenerateTab
+        {title}
+        {scopeKey}
+        {tmdbId}
+        fileId={validFileId}
+        canonicalPath={canonicalPath ?? tracks?.relative_path ?? null}
+        {season}
+        {episode}
+        bible={dubbingTitle?.bible ?? null}
+        subtitles={archiveItems}
+        bibleLoading={dubbingContextLoading}
+        {seasonMissingEpisodes}
+        onEvolved={() => {
+          void loadDubbingContext(scopeKey);
+          onSubtitlesChanged?.();
+        }}
+        onJobQueued={() => onSubtitlesChanged?.()}
+        {onOpenJob}
+      />
+    {:else}
+      <TitleSubtitleArchivePanel
+        {scopeKey}
+        items={archiveItems}
+        loading={dubbingContextLoading}
+        onUpdated={() => {
+          void loadDubbingContext(scopeKey);
+          onSubtitlesChanged?.();
+        }}
+        onEvolved={() => {
+          void loadDubbingContext(scopeKey);
+          onSubtitlesChanged?.();
+        }}
+      />
+    {/if}
+
+    <SubtitleBibleSyncBanner
+      {scopeKey}
+      episodeLabel={epCode ?? title}
+      visible={showSyncBanner}
+      onDismiss={() => (showSyncBanner = false)}
+      onEvolved={() => {
+        void loadDubbingContext(scopeKey);
+        onSubtitlesChanged?.();
+      }}
+      onViewBible={bibleHref ? openBibleLink : undefined}
+    />
+
   </div>
-</Modal>
+{/snippet}
+
+{#if embedded}
+  <div class="subtitle-hub-embedded" data-testid="subtitle-hub-embedded">
+    {@render hubBody()}
+  </div>
+{:else}
+  <Modal
+    {open}
+    {onClose}
+    maxWidth="940px"
+    accent="var(--cui-primary)"
+    ariaLabel={`Subtitles manager for ${title}`}
+  >
+  {#snippet header()}
+    <div class="header-main">
+      <div class="header-title-row">
+        <Captions class="header-icon" size={20} aria-hidden="true" />
+        <h2 class="modal-title">{title}</h2>
+      </div>
+      <div class="header-telemetry">
+        {#if validFileId !== null}
+          <Badge variant="default" size="xs">FILE #{validFileId}</Badge>
+        {:else if validMovieId !== null}
+          <Badge variant="default" size="xs">MOVIE #{validMovieId}</Badge>
+        {:else if validSeriesId !== null}
+          <Badge variant="default" size="xs">SERIES #{validSeriesId}</Badge>
+        {/if}
+        {#if epCode}
+          <Badge variant="episode" size="xs">{epCode}</Badge>
+        {/if}
+        {#if tmdbId}
+          <Badge variant="default" size="xs">TMDB #{tmdbId}</Badge>
+        {/if}
+        {#if tracks?.quality_name}
+          <Badge variant="quality" size="xs">{tracks.quality_name}</Badge>
+        {/if}
+        {#if tracks && tracks.size_bytes > 0}
+          <Badge variant="default" size="xs">{formatDiskSize(tracks.size_bytes)}</Badge>
+        {/if}
+      </div>
+      {#if scopeKey}
+        <div class="header-bible-strip">
+          <TitleBibleStatusPill
+            {scopeKey}
+            bible={dubbingTitle?.bible ?? null}
+            subtitles={archiveItems}
+            loading={dubbingContextLoading}
+            evolving={evolvingPill}
+            compact
+            onEvolve={handlePillEvolve}
+            onViewBible={bibleHref ? openBibleLink : undefined}
+          />
+        </div>
+      {/if}
+    </div>
+    <button type="button" class="close-btn" onclick={onClose} aria-label="Close subtitle manager">
+      <X size={20} aria-hidden="true" />
+    </button>
+  {/snippet}
+
+    {@render hubBody()}
+
+    <div class="hub-footer">
+      <span class="hub-footer-status">
+        {#if activeTab === 'tracks'}
+          Tracks &amp; Provider Search
+        {:else if activeTab === 'ai'}
+          Dubarr v8.2 AI Subtitle Generator
+        {:else}
+          Dubarr Subtitle Archive ({archiveItems.length})
+        {/if}
+      </span>
+      <div class="hub-footer-actions">
+        {#if onReturnToWizard}
+          <Button variant="primary" size="sm" onclick={onReturnToWizard}>
+            <ArrowLeft size={14} aria-hidden="true" /> Back to Dubbing Setup
+          </Button>
+        {:else}
+          {#if onStartDubbing}
+            <Button variant="secondary" size="sm" onclick={onStartDubbing}>
+              <AudioLines size={14} aria-hidden="true" /> Start Vietnamese Dub
+            </Button>
+          {/if}
+          <Button variant="ghost" size="sm" onclick={onClose}>Close</Button>
+        {/if}
+      </div>
+    </div>
+  </Modal>
+{/if}
 
 <style>
+  .subtitle-hub-embedded {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
   .header-main {
     display: flex;
     flex-direction: column;
@@ -648,8 +946,65 @@
   .header-telemetry {
     display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .header-bible-strip {
+    margin-top: 4px;
+  }
+
+  .hub-tablist {
+    display: flex;
     align-items: center;
     gap: 6px;
+    border-bottom: 1px solid var(--cui-line);
+    padding-bottom: 8px;
+    flex-wrap: wrap;
+  }
+
+  .hub-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--cui-text-secondary);
+    font-size: var(--cui-text-xs);
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  }
+
+  .hub-tab:hover {
+    color: var(--cui-text-primary);
+    border-color: var(--cui-line);
+  }
+
+  .hub-tab.active {
+    color: var(--cui-primary);
+    border-color: var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
+  }
+
+  .hub-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--cui-line);
+  }
+
+  .hub-footer-status {
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+  }
+
+  .hub-footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .subtitle-modal-content {

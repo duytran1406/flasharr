@@ -7,6 +7,7 @@ pub mod acquisitions;
 pub mod auth;
 #[cfg(test)]
 mod auth_tests;
+pub(crate) mod bazarr_catalog;
 pub mod capabilities;
 pub mod catalog;
 pub mod discovery;
@@ -23,6 +24,7 @@ pub mod plugins;
 pub mod searches;
 pub mod settings;
 pub mod setup;
+pub mod sources;
 pub mod subtitles;
 pub mod system_doctor;
 pub mod system_logs;
@@ -96,7 +98,9 @@ pub fn table() -> Vec<RouteEntry> {
     entries.extend(auth_routes());
     entries.extend(catalog_routes());
     entries.extend(search_routes());
+    entries.extend(source_routes());
     entries.extend(library_routes());
+    entries.extend(bazarr_catalog::routes());
     entries.extend(library_admin_routes());
     entries.extend(library_config_routes());
     entries.extend(library_migrate_routes());
@@ -552,11 +556,7 @@ fn dubbing_routes() -> Vec<RouteEntry> {
             "/api/dubbing/voice-mappings/:scope_key/resolve",
             dubbing::resolve_voice_mapping,
         ),
-        entry(
-            Verb::Post,
-            "/api/dubbing/batches/plan",
-            dubbing::plan_batch,
-        ),
+        entry(Verb::Post, "/api/dubbing/batches/plan", dubbing::plan_batch),
         entry(
             Verb::Post,
             "/api/dubbing/batches/reorder",
@@ -833,6 +833,21 @@ fn dubbing_routes() -> Vec<RouteEntry> {
             dubbing::initialize_title,
         ),
         entry(
+            Verb::Post,
+            "/api/dubbing/titles/:scope_key/evolve",
+            dubbing::evolve_title,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/titles/:scope_key/subtitles",
+            dubbing::list_title_subtitles,
+        ),
+        entry(
+            Verb::Patch,
+            "/api/dubbing/titles/:scope_key/subtitles/:entry_id/approve",
+            dubbing::approve_title_subtitle,
+        ),
+        entry(
             Verb::Get,
             "/api/dubbing/titles/:scope_key",
             dubbing::get_title,
@@ -841,6 +856,16 @@ fn dubbing_routes() -> Vec<RouteEntry> {
             Verb::Put,
             "/api/dubbing/titles/:scope_key",
             dubbing::put_title,
+        ),
+        entry(
+            Verb::Get,
+            "/api/dubbing/jobs/:job_id/subtitles/vi.srt",
+            dubbing::job_archived_vi_srt,
+        ),
+        entry(
+            Verb::Post,
+            "/api/dubbing/subtitles/generate",
+            dubbing::generate_subtitles,
         ),
         entry(
             Verb::Post,
@@ -883,10 +908,19 @@ fn system_routes() -> Vec<RouteEntry> {
         entry(Verb::Get, "/api/system/logs", system_logs::logs),
         entry(Verb::Get, "/api/system/storage", system_logs::storage),
         entry(Verb::Get, "/api/system/doctor", system_doctor::doctor),
+        entry(Verb::Get, "/api/system/telemetry", system_doctor::telemetry),
     ]
 }
 
 /// The search API: one session per search, its events on `search:<id>`.
+/// S2S Get-Source & Materialize API (ADR-0021). Authenticated.
+fn source_routes() -> Vec<RouteEntry> {
+    vec![
+        entry(Verb::Get, "/api/sources/lookup", sources::lookup),
+        entry(Verb::Post, "/api/sources/materialize", sources::materialize),
+    ]
+}
+
 fn search_routes() -> Vec<RouteEntry> {
     vec![
         entry(Verb::Post, "/api/searches", searches::start),

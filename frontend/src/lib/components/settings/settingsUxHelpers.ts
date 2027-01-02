@@ -3,7 +3,7 @@ import type { SettingsTabId } from './settingsTabs';
 
 export interface DoctorQuickAction {
   label: string;
-  href: '/settings' | '/arr/settings';
+  href: '/settings' | '/settings?tab=accounts' | '/arr/settings';
   tab?: SettingsTabId;
   icon: string;
 }

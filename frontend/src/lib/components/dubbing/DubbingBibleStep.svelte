@@ -1,12 +1,20 @@
 <script lang="ts">
-  import { Plus, Save, Sparkles, Trash2 } from 'lucide-svelte';
+  import { Plus, RefreshCw, Save, Sparkles, Trash2 } from 'lucide-svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
-  import type { DynamicSelectOption, StyleGenrePreset } from '$lib/api/dubbing';
+  import TitleBibleStatusPill from './TitleBibleStatusPill.svelte';
+  import type {
+    DynamicSelectOption,
+    StyleGenrePreset,
+    TitleSubtitleArchiveItem,
+  } from '$lib/api/dubbing';
   import type { WizardTmdbMetadata } from './dubbingCastHelpers';
   import { formatNamingPolicyLabel } from './dubbingWizardHelpers';
 
   interface Props {
+    scopeKey?: string | null;
+    subtitles?: TitleSubtitleArchiveItem[];
+    bibleEvolving?: boolean;
     seriesBibleExists: boolean;
     seriesBibleFromCache: boolean;
     seriesBibleTokensUsed: number | null;
@@ -34,9 +42,13 @@
     onHonorificPairsChange: (next: Record<string, Record<string, string>>) => void;
     onSaveBible: () => void;
     onRegenerateBible: () => void;
+    onEvolveBible?: () => void;
   }
 
   let {
+    scopeKey = null,
+    subtitles = [],
+    bibleEvolving = false,
     seriesBibleExists,
     seriesBibleFromCache,
     seriesBibleTokensUsed,
@@ -64,7 +76,15 @@
     onHonorificPairsChange,
     onSaveBible,
     onRegenerateBible,
+    onEvolveBible,
   }: Props = $props();
+
+  const viSubs = $derived(
+    subtitles.filter((item) => String(item.lang ?? '').toLowerCase() === 'vi'),
+  );
+  const unminedViCount = $derived(
+    viSubs.filter((item) => !Boolean(item.mined_into_bible)).length,
+  );
 
   const uid = $props.id();
 
@@ -133,7 +153,17 @@
           {seriesBibleTokensUsed === 0 ? 'Cached · 0 tokens' : 'Series Bible Loaded'}
         </Badge>
       {:else}
-        <Badge tone="neutral" size="xs">Draft Ready</Badge>
+        <Badge tone="neutral" size="xs">Subtitle-First Init</Badge>
+      {/if}
+      {#if scopeKey}
+        <TitleBibleStatusPill
+          {scopeKey}
+          bible={seriesBibleExists ? { glossary: glossary } : null}
+          {subtitles}
+          evolving={bibleEvolving}
+          compact
+          onEvolve={onEvolveBible}
+        />
       {/if}
       {#if tmdbMetadata?.origin_country?.length}
         <Badge tone="info" size="xs" mono>{tmdbMetadata.origin_country.join('/')}</Badge>
@@ -152,6 +182,18 @@
     </div>
 
     <div class="bs-actions">
+      {#if seriesBibleExists && unminedViCount > 0 && onEvolveBible}
+        <Button
+          variant="primary"
+          size="sm"
+          loading={bibleEvolving}
+          disabled={castingLoading || bibleSaving}
+          onclick={onEvolveBible}
+        >
+          <RefreshCw size={13} aria-hidden="true" />
+          Evolve (+{unminedViCount} new VI)
+        </Button>
+      {/if}
       <Button
         variant="secondary"
         size="sm"
@@ -430,7 +472,7 @@
     gap: 0.45rem;
     padding: 0.4rem 0.6rem;
     background: color-mix(in srgb, var(--cui-primary) 7%, transparent);
-    border-left: 2px solid var(--cui-primary);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, transparent);
   }
   .bs-reason {
     font-size: 0.74rem;

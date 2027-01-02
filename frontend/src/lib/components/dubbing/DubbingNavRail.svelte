@@ -46,7 +46,7 @@
     {
       id: 'telemetry',
       label: 'Telemetry',
-      description: '5-Pool slots, GPU VRAM & governor',
+      description: 'GPU memory, worker pools & system pressure',
     },
     {
       id: 'settings',
@@ -136,9 +136,8 @@
   .dnt-list {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     min-width: max-content;
-    padding-bottom: 1px;
   }
 
   .dnt-tab {
@@ -146,10 +145,9 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
-    padding: 0 14px;
+    min-height: 42px;
+    padding: 0 16px;
     border: 0;
-    border-bottom: 2px solid transparent;
     border-radius: 0;
     background: transparent;
     color: var(--cui-text-secondary);
@@ -157,20 +155,35 @@
     white-space: nowrap;
     cursor: pointer;
     transition:
-      color 0.16s ease,
-      background-color 0.16s ease,
-      border-color 0.16s ease;
+      color 0.18s var(--cui-ease-out, ease),
+      background-color 0.18s var(--cui-ease-out, ease);
+  }
+
+  .dnt-tab::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 2px;
+    background: var(--cui-primary);
+    transform: scaleX(0);
+    transform-origin: center;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .dnt-tab:hover {
     color: var(--cui-text-primary);
-    background: color-mix(in srgb, var(--cui-surface-2) 70%, transparent);
+    background: color-mix(in srgb, var(--cui-surface-2) 65%, transparent);
   }
 
   .dnt-tab.is-active {
     color: var(--cui-primary);
-    border-bottom-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 9%, transparent);
+    background: color-mix(in srgb, var(--cui-primary) 8%, transparent);
+  }
+
+  .dnt-tab.is-active::after {
+    transform: scaleX(1);
   }
 
   .dnt-tab:focus-visible {

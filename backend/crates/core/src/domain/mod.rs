@@ -14,6 +14,7 @@ pub mod media_probe;
 pub mod plan;
 pub mod release;
 pub mod search;
+pub mod source_contract;
 pub mod time;
 
 pub use acquisition::{
@@ -22,5 +23,5 @@ pub use acquisition::{
 pub use error::{CoreError, ErrorClass, FieldError};
 pub use ids::{AcquisitionId, CandidateId, ClientId, ProviderId, SearchId, SourceId};
 pub use info_hash::InfoHash;
-pub use locator::{Locator, SensitiveUrl};
+pub use locator::{Locator, SensitiveUrl, StreamFormat, StreamHeader};
 pub use time::Timestamp;

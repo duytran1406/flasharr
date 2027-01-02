@@ -1,7 +1,9 @@
 <!-- Lucian UX/UI Prompt #472 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#472 -->
 <!-- Lucian UX/UI Prompt #166 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#166 -->
+<!-- Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 -->
 <script lang="ts">
   import {
+    Check,
     CircleAlert,
     Copy,
     Hourglass,
@@ -13,7 +15,7 @@
     X,
   } from 'lucide-svelte';
   import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { get as getStoreValue } from 'svelte/store';
   import { resolve } from '$app/paths';
   import { Badge, Button, Modal } from '@media-set/core-ui';
@@ -75,6 +77,8 @@
   let storageMounted = $state(false);
   let activeSegmentByKey = $state<Record<string, 'used' | 'avail' | null>>({});
   let selectedLogEntry = $state<ServerLogEntry | null>(null);
+  let copiedLog = $state(false);
+  let copyLogTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function copySelectedLog(entry: ServerLogEntry) {
     const iso =
@@ -83,9 +87,20 @@
         : '--';
     const line = `${iso} [${entry.level}] ${entry.target}: ${entry.message}`;
     const ok = await copyToClipboard(line);
-    if (ok) toasts.success('Log entry copied to clipboard.');
-    else toasts.error('Clipboard unavailable.');
+    if (ok) {
+      copiedLog = true;
+      if (copyLogTimer) clearTimeout(copyLogTimer);
+      copyLogTimer = setTimeout(() => {
+        copiedLog = false;
+        copyLogTimer = null;
+      }, 1800);
+      toasts.success('Log entry copied to clipboard.');
+    } else toasts.error('Clipboard unavailable.');
   }
+
+  onDestroy(() => {
+    if (copyLogTimer) clearTimeout(copyLogTimer);
+  });
 
   const errorsOnly = $derived(levelFilter === 'ERROR');
 
@@ -377,7 +392,7 @@
                   </li>
                 </ul>
                 <span class="storage-total-cap">
-                  / {formatBytes(item.total_bytes, byteStyles.disk)} ({pct}%)
+                  of {formatBytes(item.total_bytes, byteStyles.disk)}
                 </span>
               {:else}
                 <span>n/a</span>
@@ -565,9 +580,16 @@
 
     {#snippet footer()}
       <div class="log-modal-footer">
-        <Button variant="secondary" size="sm" onclick={() => void copySelectedLog(entry)}
-          ><Copy size={16} aria-hidden="true" />
-          Copy Log Line
+        <Button
+          variant={copiedLog ? 'secondary' : 'ghost'}
+          size="sm"
+          onclick={() => void copySelectedLog(entry)}
+        >
+          {#if copiedLog}
+            <Check size={15} aria-hidden="true" /> Copied
+          {:else}
+            <Copy size={15} aria-hidden="true" /> Copy Log Line
+          {/if}
         </Button>
         <Button
           variant="primary"
@@ -607,8 +629,13 @@
   .storage-tile {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-xs);
-    padding: var(--cui-space-sm) var(--cui-space-md);
+    gap: 10px;
+    padding: 16px 18px;
+    border-radius: var(--cui-radius-card, 8px);
+    clip-path: none;
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+    min-width: 0;
   }
 
   .storage-tile-head {
@@ -833,13 +860,15 @@
 
   .storage-stats {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-xs);
+    gap: 6px;
     color: var(--cui-text-tertiary);
-    font: 600 var(--cui-text-xs)/1 var(--cui-font-mono);
+    font: 600 11px/1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    min-width: 0;
   }
 
   .storage-stats b {
@@ -848,26 +877,28 @@
 
   .u472-lg {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
+    min-width: 0;
   }
 
   .u472-lg button {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    min-height: 26px;
-    padding: 0 6px;
+    gap: 4px;
+    min-height: 24px;
+    padding: 0 5px;
     border: 1px solid transparent;
     border-radius: var(--cui-radius-control, 6px);
     background: transparent;
     color: var(--cui-text-secondary);
-    font: 600 var(--cui-text-xs)/1 var(--cui-font-mono);
+    font: 600 11px/1 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     cursor: pointer;
     transition:
       background-color 0.2s var(--cui-ease-standard),
@@ -922,14 +953,27 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    border-radius: var(--cui-radius-card, 8px);
+    clip-path: none;
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+    overflow: hidden;
   }
 
   .log-toolbar {
     flex-wrap: wrap;
     justify-content: space-between;
     gap: var(--cui-space-sm);
+    padding: 12px 16px;
     border-left: none;
+    border-bottom: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
+    clip-path: none;
+  }
+
+  .log-toolbar::before,
+  .log-toolbar::after {
+    display: none;
   }
 
   .log-ops-cluster {
@@ -942,39 +986,40 @@
   .log-heading {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs);
+    gap: 8px;
   }
 
   .log-heading h2 {
     margin: 0;
     color: var(--cui-text-primary);
-    font: 800 var(--cui-text-xs)/1 var(--cui-font-heading);
+    font: 700 var(--cui-text-sm)/1 var(--cui-font-heading);
+    letter-spacing: -0.01em;
   }
 
   .log-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--cui-space-sm);
+    gap: 8px;
   }
 
   .u166-filter {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 38px;
-    padding: 0 0.65rem;
+    gap: 6px;
+    height: 34px;
+    padding: 0 11px;
     border: 1px solid var(--cui-line);
-    border-radius: var(--cui-radius-control, 6px);
+    border-radius: var(--cui-radius-tag, 6px);
     background: var(--cui-surface-0);
     color: var(--cui-text-secondary);
-    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
+    font: 600 var(--cui-text-xs)/1 var(--cui-font-body);
     cursor: pointer;
     transition:
       background 0.2s var(--cui-ease-standard),
       border-color 0.2s var(--cui-ease-standard),
       color 0.2s var(--cui-ease-standard),
-      transform 0.25s var(--cui-ease-standard);
+      transform 0.2s var(--cui-ease-standard);
   }
 
   .u166-filter :global(svg) {
@@ -987,8 +1032,8 @@
   }
 
   .u166-filter[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--cui-danger) 16%, var(--cui-surface-0));
-    border-color: var(--cui-danger);
+    background: color-mix(in srgb, var(--cui-danger) 14%, var(--cui-surface-0));
+    border-color: color-mix(in srgb, var(--cui-danger) 62%, var(--cui-line));
     color: var(--cui-danger);
   }
 
@@ -1004,21 +1049,23 @@
   .level-group {
     display: flex;
     align-items: stretch;
-    height: 38px;
+    height: 34px;
     gap: 2px;
-    padding: 2px;
+    padding: 3px;
     border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-tag, 6px);
     background: var(--cui-surface-0);
   }
 
   .level-pill {
     display: inline-flex;
     align-items: center;
-    padding: 0 var(--cui-space-xs);
+    padding: 0 9px;
     border: none;
+    border-radius: var(--cui-radius-badge, 4px);
     background: transparent;
     color: var(--cui-text-secondary);
-    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
+    font: 600 11px/1 var(--cui-font-mono);
     cursor: pointer;
     transition:
       color var(--cui-duration-fast),
@@ -1038,16 +1085,17 @@
   .search-form {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
-    height: 38px;
-    padding: 0 var(--cui-space-xs);
-    border: 1px solid var(--cui-input-border);
+    gap: 6px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-tag, 6px);
     background: var(--cui-surface-0);
   }
 
   .search-form:focus-within {
     border-color: var(--cui-primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 35%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--cui-primary) 24%, transparent);
   }
 
   .search-form :global(svg) {
@@ -1056,8 +1104,9 @@
 
   .search-input {
     width: 190px;
-    min-height: 32px;
+    min-height: 28px;
     border: none;
+    outline: none;
     background: transparent;
     color: var(--cui-text-primary);
     font: var(--cui-text-xs) var(--cui-font-mono);
@@ -1070,15 +1119,16 @@
   .toolbar-actions {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs);
+    gap: 6px;
   }
 
   .clear-btn {
     display: grid;
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
     place-items: center;
     border: 1px solid var(--cui-line);
+    border-radius: var(--cui-radius-tag, 6px);
     background: var(--cui-surface-0);
     color: var(--cui-text-secondary);
     cursor: pointer;
@@ -1119,16 +1169,17 @@
     display: grid;
     grid-template-columns: auto 54px minmax(120px, 210px) minmax(0, 1fr);
     align-items: baseline;
-    gap: var(--cui-space-xs);
+    gap: 10px;
     width: 100%;
-    padding: 4px var(--cui-space-xs);
+    padding: 7px 10px;
     border: 0;
+    border-radius: var(--cui-radius-badge, 4px);
     border-bottom: 1px solid color-mix(in srgb, var(--cui-text-tertiary) 10%, transparent);
     background: transparent;
     font: inherit;
     text-align: left;
     cursor: pointer;
-    animation: u166-line 0.35s var(--cui-ease-standard);
+    animation: u166-line 0.3s var(--cui-ease-standard);
   }
 
   @keyframes u166-line {
@@ -1162,10 +1213,11 @@
 
   .log-badge {
     display: inline-block;
-    padding: 1px 4px;
+    padding: 2px 5px;
+    border-radius: var(--cui-radius-badge, 4px);
     text-align: center;
-    font-size: var(--cui-text-xs);
-    font-weight: 800;
+    font-size: 11px;
+    font-weight: 700;
   }
 
   .badge-error {

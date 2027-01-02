@@ -1,8 +1,9 @@
 <!-- Lucian UX/UI Prompt #454 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#454 -->
 <!-- Lucian UX/UI Prompt #238 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#238 -->
 <!-- Lucian UX/UI Prompt #072 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#072 -->
+<!-- Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 -->
 <script lang="ts">
-  import { CircleAlert, Network, RefreshCw, ShieldPlus } from 'lucide-svelte';
+  import { Check, CircleAlert, Copy, Network, RefreshCw, ShieldPlus } from 'lucide-svelte';
   import ShellIcon from '$lib/components/layout/ShellIcon.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { get as getStoreValue } from 'svelte/store';
@@ -80,6 +81,8 @@
   let lastDurationMs = $state<number | null>(null);
   let error = $state('');
   let expandedIds = $state<Record<string, boolean>>({});
+  let copiedCheckId = $state<string | null>(null);
+  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
   let probeSteps = $state<PrepStepItem[]>([]);
   let probeDone = $state(false);
@@ -135,8 +138,30 @@
     }, 260);
   }
 
+  function normalizeDoctorReport(raw: SystemDoctorReportDto): SystemDoctorReportDto {
+    const checks = Array.isArray(raw?.checks) ? raw.checks : [];
+    const seeding = Array.isArray(raw?.seeding) ? raw.seeding : [];
+    const okCount = checks.filter((c) => c.status === 'OK').length;
+    const warnCount = checks.filter((c) => c.status === 'WARN').length;
+    const failCount = checks.filter((c) => c.status === 'FAIL').length;
+    return {
+      ...raw,
+      overall_status:
+        raw?.overall_status ?? (failCount > 0 ? 'FAIL' : warnCount > 0 ? 'WARN' : 'OK'),
+      checked_at_ms: typeof raw?.checked_at_ms === 'number' ? raw.checked_at_ms : Date.now(),
+      checks,
+      seeding,
+      summary: raw?.summary ?? {
+        ok: okCount,
+        warn: warnCount,
+        fail: failCount,
+      },
+    };
+  }
+
   function buildCompletedSteps(rep: SystemDoctorReportDto): PrepStepItem[] {
-    const remaining = [...rep.checks];
+    const remaining = Array.isArray(rep?.checks) ? [...rep.checks] : [];
+    const seedingList = Array.isArray(rep?.seeding) ? rep.seeding : [];
     return PROBE_STAGES.map((stage, idx) => {
       const matched: DoctorCheckDto[] = [];
       for (let i = remaining.length - 1; i >= 0; i -= 1) {
@@ -169,12 +194,12 @@
           tone: 'warn',
         };
       }
-      if (idx === PROBE_STAGES.length - 1 && rep.seeding.length > 0) {
+      if (idx === PROBE_STAGES.length - 1 && seedingList.length > 0) {
         return {
           id: stage.id,
           label: stage.label,
           state: 'done',
-          result: `${ok} OK · ${rep.seeding.length} seed`,
+          result: `${ok} OK · ${seedingList.length} seed`,
           tone: 'mint',
         };
       }
@@ -242,7 +267,8 @@
 
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     try {
-      const next = await fetchSystemDoctor({ live });
+      const nextRaw = await fetchSystemDoctor({ live });
+      const next = normalizeDoctorReport(nextRaw);
       const elapsedMs = Math.max(
         1,
         Math.round(
@@ -308,10 +334,17 @@
     expandedIds = { ...expandedIds, [id]: !expandedIds[id] };
   }
 
-  async function copyFix(text: string) {
+  async function copyFix(text: string, checkId: string) {
     const ok = await copyToClipboard(text);
-    if (ok) toasts.success('Fix instructions copied to clipboard.');
-    else toasts.error('Clipboard unavailable. Select and copy the fix text manually.');
+    if (ok) {
+      copiedCheckId = checkId;
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        copiedCheckId = null;
+        copyResetTimer = null;
+      }, 1800);
+      toasts.success('Fix instructions copied to clipboard.');
+    } else toasts.error('Clipboard unavailable. Select and copy the fix text manually.');
   }
 
   function statusHeadline(rep: SystemDoctorReportDto): string {
@@ -351,6 +384,7 @@
 
   onDestroy(() => {
     clearProbeTimers();
+    if (copyResetTimer) clearTimeout(copyResetTimer);
   });
 </script>
 
@@ -413,7 +447,15 @@
       </div>
 
       <div class="doctor-scroll-area">
-        <ul class="u072-list">
+        {#if orderedChecks.length === 0}
+          <div class="doctor-empty-hint">
+            <p>
+              No detailed check results cached yet. Click <strong>Run probes</strong> to verify
+              storage mounts, SQLite safety, metadata providers, and background seeding.
+            </p>
+          </div>
+        {:else}
+          <ul class="u072-list">
           {#each orderedChecks as check (check.id)}
             {@const open = Boolean(expandedIds[check.id])}
             {@const insight = doctorImpactForCheck(check.id, check.status)}
@@ -478,9 +520,14 @@
                       <button
                         type="button"
                         class="copy-fix-btn"
-                        onclick={() => void copyFix(check.fix!)}
+                        class:is-copied={copiedCheckId === check.id}
+                        onclick={() => void copyFix(check.fix!, check.id)}
                       >
-                        Copy fix
+                        {#if copiedCheckId === check.id}
+                          <Check size={13} aria-hidden="true" /> Copied
+                        {:else}
+                          <Copy size={13} aria-hidden="true" /> Copy fix
+                        {/if}
                       </button>
                     </div>
                   {/if}
@@ -492,7 +539,8 @@
               {/if}
             </li>
           {/each}
-        </ul>
+          </ul>
+        {/if}
 
         {#if report.seeding.length > 0}
           <div class="seeding-box">
@@ -552,15 +600,35 @@
     min-height: 0;
     min-width: 0;
     overflow: hidden;
+    border-radius: var(--cui-radius-card, 8px);
+    clip-path: none;
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-2);
   }
 
   .doctor-head {
     flex: none;
     flex-wrap: wrap;
+    border-radius: 0;
+    clip-path: none;
+    padding: 14px 18px;
+    background: color-mix(in srgb, var(--cui-surface-1) 80%, transparent);
+    border-bottom: 1px solid var(--cui-line);
+  }
+
+  .doctor-head::before,
+  .doctor-head::after {
+    display: none;
   }
 
   .doctor-head h3 {
     margin-inline-end: auto;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-sm);
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: -0.01em;
+    color: var(--cui-text-primary);
   }
 
   .head-right {
@@ -577,8 +645,8 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 14px 16px;
+    gap: 12px;
+    padding: 16px 18px;
     min-width: 0;
   }
 
@@ -587,7 +655,7 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
     gap: var(--cui-space-sm);
     overflow-y: auto;
   }
@@ -598,11 +666,10 @@
     display: flex;
     align-items: center;
     gap: var(--cui-space-sm);
-    padding: var(--cui-space-xs) var(--cui-space-sm);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
-    background: color-mix(in srgb, var(--banner-col) 10%, var(--cui-surface-2));
-    border: 1px solid color-mix(in srgb, var(--banner-col) 36%, var(--cui-line));
+    padding: 10px 14px;
+    border-radius: var(--cui-radius-tag, 6px);
+    background: color-mix(in srgb, var(--banner-col) 9%, var(--cui-surface-1));
+    border: 1px solid color-mix(in srgb, var(--banner-col) 28%, var(--cui-line));
   }
 
   .u238-banner.is-warn {
@@ -651,6 +718,26 @@
     gap: var(--cui-space-sm);
   }
 
+  .doctor-empty-hint {
+    padding: 28px 20px;
+    border-radius: var(--cui-radius-card, 8px);
+    border: 1px dashed var(--cui-line-strong);
+    background: color-mix(in srgb, var(--cui-surface-1) 60%, transparent);
+    text-align: center;
+  }
+
+  .doctor-empty-hint p {
+    margin: 0 auto;
+    max-width: 46ch;
+    font-size: var(--cui-text-xs);
+    line-height: 1.55;
+    color: var(--cui-text-secondary);
+  }
+
+  .doctor-empty-hint strong {
+    color: var(--cui-text-primary);
+  }
+
   .u072-list {
     list-style: none;
     margin: 0;
@@ -663,9 +750,9 @@
   .u072-row {
     min-width: 0;
     border: 1px solid var(--cui-line);
-    clip-path: var(--cui-chamfer-xs);
-    background: color-mix(in srgb, var(--cui-surface-1) 82%, transparent);
-    padding: 10px 12px;
+    border-radius: var(--cui-radius-card, 8px);
+    background: color-mix(in srgb, var(--cui-surface-1) 88%, transparent);
+    padding: 11px 14px;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-out),
       background-color var(--cui-duration-fast) var(--cui-ease-out);
@@ -742,11 +829,11 @@
   .row-action-link {
     display: inline-flex;
     align-items: center;
-    gap: var(--cui-space-xxs);
-    min-height: 32px;
+    gap: 5px;
+    min-height: 30px;
     padding: 0 10px;
-    clip-path: var(--cui-chamfer-xs);
-    border: 1px solid color-mix(in srgb, var(--cui-primary) 38%, var(--cui-line));
+    border-radius: var(--cui-radius-tag, 6px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-0));
     color: var(--cui-primary);
     font: 600 var(--cui-text-xs)/1 var(--cui-font-body);
@@ -766,9 +853,9 @@
   }
 
   .row-toggle {
-    min-height: 32px;
+    min-height: 30px;
     padding: 0 10px;
-    clip-path: var(--cui-chamfer-xs);
+    border-radius: var(--cui-radius-tag, 6px);
     border: 1px solid var(--cui-line);
     background: var(--cui-surface-2);
     color: var(--cui-text-secondary);
@@ -831,23 +918,37 @@
   }
 
   .copy-fix-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     min-height: 30px;
     padding: 0 10px;
-    clip-path: var(--cui-chamfer-xs);
-    border: 1px solid var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 15%, var(--cui-surface-2));
+    border-radius: var(--cui-radius-tag, 6px);
+    border: 1px solid color-mix(in srgb, var(--cui-primary) 45%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
     color: var(--cui-primary);
     font: 600 var(--cui-text-xs)/1 var(--cui-font-body);
     cursor: pointer;
+    transition:
+      background-color 0.2s var(--cui-ease-out),
+      border-color 0.2s var(--cui-ease-out),
+      color 0.2s var(--cui-ease-out);
+  }
+
+  .copy-fix-btn.is-copied {
+    border-color: var(--cui-secondary);
+    background: color-mix(in srgb, var(--cui-secondary) 16%, var(--cui-surface-2));
+    color: var(--cui-secondary);
   }
 
   .copy-fix-btn:hover {
-    background: color-mix(in srgb, var(--cui-primary) 22%, var(--cui-surface-2));
+    background: color-mix(in srgb, var(--cui-primary) 20%, var(--cui-surface-2));
   }
 
   .detail-code {
     display: block;
     padding: var(--cui-space-xs) var(--cui-space-sm);
+    border-radius: var(--cui-radius-tag, 6px);
     background: var(--cui-input-bg);
     border: 1px solid var(--cui-input-border);
     font-family: var(--cui-font-mono);
@@ -862,6 +963,7 @@
     flex-direction: column;
     gap: var(--cui-space-xs);
     padding: var(--cui-space-sm) var(--cui-space-md);
+    border-radius: var(--cui-radius-tag, 6px);
     background: color-mix(in srgb, var(--cui-success) 5%, var(--cui-surface-2));
     border: 1px solid color-mix(in srgb, var(--cui-success) 24%, var(--cui-line));
     font-size: var(--cui-text-xs);

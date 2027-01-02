@@ -5,7 +5,7 @@
 //! reads and transactions off the async runtime via [`crate::Store::run`] and
 //! [`crate::Store::tx`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use flasharr_core::{
@@ -31,13 +31,102 @@ use super::{
     },
     files::{fetch_file_by_id, read_library_file, FILE_COLUMNS},
     helpers::{encode_string_list, validate_json_text},
-    movies::fetch_movie_by_id,
+    movies::{fetch_movie_by_id, query_movies_where},
     profiles::{fetch_collection, fetch_delay_profile, fetch_quality_profile, read_tag},
     series::{fetch_series_by_id, read_episode, EPISODE_SELECT},
     wanted::{fetch_wanted_by_key, read_wanted_job, WANTED_COLUMNS},
     SqliteEmbeddedLibraryRepo,
 };
 use crate::error::DbError;
+
+impl SqliteEmbeddedLibraryRepo {
+    /// Read the movie catalog and its current files in one SQLite snapshot.
+    pub async fn movies_with_files(
+        &self,
+        id: Option<i64>,
+    ) -> Result<Vec<(CatalogMovie, Option<CatalogFile>)>, CoreError> {
+        self.store
+            .run(move |conn| {
+                let tx = conn.transaction()?;
+                let (movies, files) = if let Some(id) = id {
+                    (
+                        fetch_movie_by_id(&tx, id)?.into_iter().collect(),
+                        query_files_where(&tx, "WHERE movie_id = ?1 ORDER BY id", [id])?,
+                    )
+                } else {
+                    (
+                        query_movies_where(&tx, "ORDER BY m.title_folded, m.id", &[])?,
+                        query_files_where(&tx, "WHERE movie_id IS NOT NULL ORDER BY id", [])?,
+                    )
+                };
+                let mut files: HashMap<_, _> = files
+                    .into_iter()
+                    .filter_map(|file| file.movie_id.map(|id| (id, file)))
+                    .collect();
+                Ok(movies
+                    .into_iter()
+                    .map(|movie| {
+                        let file = files.remove(&movie.id);
+                        (to_catalog_movie(movie), file)
+                    })
+                    .collect())
+            })
+            .await
+    }
+
+    /// Read canonical episode numbers and their file associations atomically.
+    pub async fn episodes_with_files(
+        &self,
+        series_id: i64,
+    ) -> Result<Vec<(CatalogEpisode, Option<CatalogFile>)>, CoreError> {
+        self.store
+            .run(move |conn| {
+                let tx = conn.transaction()?;
+                if fetch_series_by_id(&tx, series_id)?.is_none() {
+                    return Err(CoreError::not_found("Series not found.").into());
+                }
+                let episodes = query_episodes_for_series(&tx, series_id)?;
+                let files: HashMap<_, _> =
+                    query_files_where(&tx, "WHERE series_id = ?1", [series_id])?
+                        .into_iter()
+                        .map(|file| (file.id, file))
+                        .collect();
+                Ok(episodes
+                    .into_iter()
+                    .map(|episode| {
+                        let file = episode.file_id.and_then(|id| files.get(&id)).cloned();
+                        (episode, file)
+                    })
+                    .collect())
+            })
+            .await
+    }
+
+    /// Read one episode and the linked file, if present.
+    pub async fn episode_with_file(
+        &self,
+        id: i64,
+    ) -> Result<Option<(CatalogEpisode, Option<CatalogFile>)>, CoreError> {
+        self.store
+            .run(move |conn| {
+                let tx = conn.transaction()?;
+                let sql = format!("{EPISODE_SELECT} WHERE ep.id = ?1");
+                let mut stmt = tx.prepare(&sql)?;
+                let mut rows = stmt.query([id])?;
+                let Some(episode) = rows.next()?.map(read_episode).transpose()? else {
+                    return Ok(None);
+                };
+                let file = match episode.file_id {
+                    Some(id) => fetch_file_by_id(&tx, id)?
+                        .filter(|file| file.series_id == Some(episode.series_id))
+                        .map(to_catalog_file),
+                    None => None,
+                };
+                Ok(Some((to_catalog_episode(episode), file)))
+            })
+            .await
+    }
+}
 
 #[async_trait]
 impl EmbeddedCatalogStore for SqliteEmbeddedLibraryRepo {

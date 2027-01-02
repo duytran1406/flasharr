@@ -8,7 +8,7 @@ use flasharr_core::domain::{
     event::{DomainEvent, Progress},
     ids::CandidateId,
     release::{CacheState, Coverage},
-    search::{PackFileInfo, ReleaseVerdict, SearchRow, TraitScore},
+    search::{DeliveryKind, PackFileInfo, ReleaseVerdict, SearchRow, TraitScore},
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -198,6 +198,30 @@ impl From<&PackFileInfo> for PackFileDto {
     }
 }
 
+/// Underlying delivery mechanism of a search row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DeliveryKindDto {
+    Torrent,
+    DebridCached,
+    HostedFile,
+    DirectStream,
+    HlsStream,
+}
+
+impl From<DeliveryKind> for DeliveryKindDto {
+    fn from(kind: DeliveryKind) -> Self {
+        match kind {
+            DeliveryKind::Torrent => Self::Torrent,
+            DeliveryKind::DebridCached => Self::DebridCached,
+            DeliveryKind::HostedFile => Self::HostedFile,
+            DeliveryKind::DirectStream => Self::DirectStream,
+            DeliveryKind::HlsStream => Self::HlsStream,
+        }
+    }
+}
+
 /// One release in the result list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -220,6 +244,9 @@ pub struct SearchRowDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub files: Option<Vec<PackFileDto>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub delivery_kind: Option<DeliveryKindDto>,
 }
 
 impl From<&SearchRow> for SearchRowDto {
@@ -236,6 +263,7 @@ impl From<&SearchRow> for SearchRowDto {
             sources: row.sources.clone(),
             verdict: row.verdict.as_ref().map(ReleaseVerdictDto::from),
             files: (!row.files.is_empty()).then(|| row.files.iter().map(PackFileDto::from).collect()),
+            delivery_kind: row.delivery_kind.map(Into::into),
         }
     }
 }
@@ -549,6 +577,7 @@ mod tests {
                     season: Some(1),
                     episodes: vec![1],
                 }],
+                delivery_kind: Some(DeliveryKind::DebridCached),
             }],
             placements: Vec::new(),
         });

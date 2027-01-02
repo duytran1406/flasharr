@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { DownloadState, DownloadTask } from '$lib/stores/downloads.svelte';
 import {
+  acquisitionFileToTask,
   buildTitleBatchGroups,
+  filterBatchGroups,
+  leafStatus,
+  seasonToBatchGroup,
   parseMovieFromName,
   parseTvFromName,
   titleGroupsToDisplayRows,
 } from './batchHierarchy';
+import { getBatchStatus } from './downloadsHelpers';
 
 function makeTask(
   overrides: Partial<DownloadTask> & { id: string; filename?: string; state?: DownloadState },
@@ -36,6 +41,56 @@ function makeTask(
     batch_name: overrides.batch_name ?? null,
   };
 }
+
+it('moves the title Added date forward when a newer episode joins, without changing the older season', () => {
+  const older = makeTask({
+    id: 's1',
+    filename: 'Peppa.Pig.S01E01.mkv',
+    created_at: '2026-12-27T10:00:00.000Z',
+  });
+  const newer = makeTask({
+    id: 's9',
+    filename: 'Peppa.Pig.S09E01.mkv',
+    created_at: '2026-12-28T10:00:00.000Z',
+  });
+  expect(buildTitleBatchGroups([older])[0]?.createdAt).toBe(older.created_at);
+  const [group] = buildTitleBatchGroups([older, newer]);
+  expect(group?.createdAt).toBe(newer.created_at);
+  expect(group?.seasons?.map((season) => season.createdAt)).toEqual([older.created_at, newer.created_at]);
+});
+
+it('keeps seasonless Erai files in the grabbed season alongside S01', () => {
+  const show = { tvdb_id: 332463, tmdb_title: "Chi's Sweet Adventure" };
+  const first = makeTask({ ...show, id: 's1', filename: 'Chis.Sweet.Adventure.S01E01.mkv' });
+  const files = Array.from({ length: 12 }, (_, i) => ({
+    name: `[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - ${String(i + 1).padStart(2, '0')} [1080p][Multiple Subtitle][BFAD7A8F].mkv`,
+    size_bytes: 100,
+    placed_path: null,
+  }));
+  for (const target of [
+    { kind: 'season', season: 3 },
+    { kind: 'episode', season: 3, episode: 1 },
+  ] as const) {
+    const pack = makeTask({ ...show, id: 's3', filename: files[0].name, target, files });
+    const [group] = buildTitleBatchGroups([first, pack]);
+    expect(group.seasons?.map((s) => [s.key, s.episodes.length, s.downloads[0].id])).toEqual([
+      ['media:tv:332463:s:1', 1, 's1'],
+      ['media:tv:332463:s:3', 12, 's3'],
+    ]);
+    expect(group.seasons?.[1].episodes[11].label).toContain('S03E12');
+  }
+  const single = makeTask({
+    ...show,
+    id: 's3',
+    filename: 'Show.S03',
+    target: { kind: 'season', season: 3 },
+    files: [files[6]],
+  });
+  expect(buildTitleBatchGroups([single])[0].seasons?.[0].episodes[0].label).toContain('S03E07');
+  expect(parseTvFromName('Show.S01E07.mkv', 3)?.season).toBe(1);
+  const mixed = { ...single, files: [files[6], { ...files[6], name: 'Season 1/07.mkv' }] };
+  expect(buildTitleBatchGroups([mixed])[0].seasons?.map((s) => s.season)).toEqual([1, 3]);
+});
 
 describe('parseTvFromName & parseMovieFromName', () => {
   it('parses standard SxxEyy, episode titles, season packs, 1x02, anime, and Vietnamese Tap', () => {
@@ -627,6 +682,19 @@ it('expands season-pack files lacking Sxx prefixes into Batch -> Season -> Episo
   ]);
 });
 
+it('shows completion for imported torrent and placed HTTP files, not pending imports', () => {
+  const parent = makeTask({ id: 'pack', state: 'COMPLETED' });
+  const file = { name: '38.mp4', size_bytes: 100, placed_path: '/tv/38.mp4' };
+  const tracking = {
+    index: 37, done_bytes: 100, selected: true, ready: true, error: null, ticket: null,
+  };
+  expect(acquisitionFileToTask(parent, { ...file, tracking: null }).state).toBe('COMPLETED');
+  for (const state of ['imported', 'downloaded'] as const) {
+    const item = acquisitionFileToTask(parent, { ...file, tracking: { ...tracking, state } });
+    expect(item.state).toBe(state === 'imported' ? 'COMPLETED' : 'WAITING');
+  }
+});
+
 it('preserves live season-pack download speed on the Season header row', () => {
   const pack = makeTask({
     id: 'pursuit-speed',
@@ -649,7 +717,6 @@ it('preserves live season-pack download speed on the Season header row', () => {
           state: 'downloading',
           error: null,
           ticket: null,
-          import_started_at: null,
         },
       },
       {
@@ -664,11 +731,129 @@ it('preserves live season-pack download speed on the Season header row', () => {
           state: 'downloading',
           error: null,
           ticket: null,
-          import_started_at: null,
         },
       },
     ],
   });
   const season = buildTitleBatchGroups([pack])[0]!.seasons![0]!;
   expect(season.speed).toBe(12_500_000);
+});
+
+
+it('reports live TorBox S09 job progress and speed without inventing an active episode', () => {
+  const tasks = [makeTask({
+    id: 'peppa-s09',
+    tvdb_id: 79222,
+    filename: 'Peppa.Pig.S09.mkv',
+    target: { kind: 'season', season: 9 },
+    download_source: 'debrid',
+    execution_strategy: 'debrid_http',
+    state: 'DOWNLOADING',
+    size: 200,
+    downloaded: 150,
+    speed: 50,
+    files: ['Peppa.Pig.S09E02.mkv', 'Peppa.Pig.S09E01.mkv'].map((name) => ({
+      name, size_bytes: 100, placed_path: null,
+    })),
+  }), makeTask({ id: 'older', tvdb_id: 79222, filename: 'Peppa.Pig.S01E01.mkv', state: 'COMPLETED' })];
+  const season = buildTitleBatchGroups(tasks)[0]!.seasons![1]!;
+  expect(getBatchStatus(season).state).toBe('DOWNLOADING');
+  expect(season).toMatchObject({ progress: 75, speed: 50, queuedCount: 0 });
+  expect(season.episodes.map(({ task }) => [leafStatus(task), task.downloaded, task.speed])).toEqual([
+    ['UNTRACKED', undefined, 0], ['UNTRACKED', undefined, 0],
+  ]);
+});
+
+it('filters Spidey to failed leaves, ancestors, and safe acquisition action targets', () => {
+  const spidey = (id: string, season: number, episode: number, state: DownloadState) => makeTask({
+    id, tvdb_id: 404491, tmdb_title: 'Spidey and His Amazing Friends', state,
+    filename: `Spidey.S0${season}E${String(episode).padStart(2, '0')}.mkv`,
+    target: { kind: 'episode', season, episode },
+  });
+  const jobs = ['pending-pack', 'failed-pack'].map((id) => makeTask({
+    id,
+    tvdb_id: 404491,
+    tmdb_title: 'Spidey and His Amazing Friends',
+    filename: 'Spidey.S04.complete.mkv',
+    target: { kind: 'season', season: 4 },
+    state: id === 'failed-pack' ? 'FAILED' : 'IMPORTING',
+    files: ([['Spidey.S04E17.mkv', 'failed'], ['Spidey.S04E18.mkv', 'imported']] as const)
+      .map(([name, state], index) => ({ name, size_bytes: 100, placed_path: null, tracking: {
+        index, state, done_bytes: 100, selected: true, ready: true, error: null, ticket: null,
+      }})),
+  }));
+  const groups = buildTitleBatchGroups([
+    spidey('failed-27', 3, 27, 'FAILED'), spidey('failed-17', 4, 17, 'FAILED'),
+    spidey('done-03', 3, 13, 'COMPLETED'), spidey('done-02', 2, 15, 'COMPLETED'),
+    spidey('cancelled-04', 4, 22, 'CANCELLED'), ...jobs,
+  ]);
+  const [title] = filterBatchGroups(groups, '', 'FAILED');
+  expect(title?.itemSummaryLabel).toBe('2 seasons · 2 episodes');
+  expect(title?.seasons?.map((season) => [season.season, season.episodes.map(({ episode }) => episode)])).toEqual([
+    [3, [27]], [4, [17, 17, 17]],
+  ]);
+  expect(title?.actionTaskIds).toEqual(['failed-27', 'failed-17']);
+  expect(title?.downloads.map(({ id }) => id)).toEqual(['failed-27', 'failed-17', 'pending-pack', 'failed-pack']);
+  expect(getBatchStatus(title!).state).toBe('FAILED');
+  const season = seasonToBatchGroup(title!, title!.seasons![1]!);
+  expect(season.actionTaskIds).toEqual(['failed-17']);
+  expect(season.activeCount).toBe(0);
+  expect(filterBatchGroups(groups, 'S04E18', 'FAILED')).toEqual([]);
+  expect(groups[0]?.seasons?.map(({ season }) => season)).toEqual([2, 3, 4]);
+});
+
+it('shows a failed untracked pack once, not a failed row for every file', () => {
+  const pack = makeTask({
+    id: 'pack', filename: 'Show.S01.Complete.mkv', state: 'FAILED',
+    target: { kind: 'season', season: 1 },
+    files: ['Show.S01E01.mkv', 'Show.S01E02.mkv', 'Show.S02E01.mkv'].map((name) => ({
+      name, size_bytes: 100, placed_path: null,
+    })),
+  });
+  const [title] = filterBatchGroups(buildTitleBatchGroups([pack]), '', 'FAILED');
+  expect(title?.seasons?.map((season) => [season.season, season.episodes.map(({ key }) => key)])).toEqual([
+    [1, ['pack']],
+  ]);
+  expect(title?.actionTaskIds).toEqual(['pack']);
+});
+
+it('prunes nonmatching items and empty seasons for every status', () => {
+  const states = ['DOWNLOADING', 'IMPORTING', 'QUEUED', 'WAITING', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
+  const groups = buildTitleBatchGroups(states.map((state, i) => makeTask({
+    id: state, state, tvdb_id: 79222, filename: `Peppa.Pig.S0${i % 2 + 1}E0${i + 1}.mkv`,
+    target: { kind: 'episode', season: i % 2 + 1, episode: i + 1 },
+  })));
+  for (const filter of ['DOWNLOADING', 'QUEUED', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'] as const) {
+    const expected = filter === 'DOWNLOADING' ? ['DOWNLOADING', 'IMPORTING']
+      : filter === 'QUEUED' ? ['QUEUED', 'WAITING'] : [filter];
+    const [title] = filterBatchGroups(groups, '', filter);
+    expect(title?.seasons?.flatMap(({ episodes }) => episodes.map(({ task }) => task.id))).toEqual(expected);
+    expect(title?.actionTaskIds).toEqual(expected);
+    expect(getBatchStatus(title!).state).toBe(filter);
+  }
+  expect(filterBatchGroups(groups, '', 'ALL')).toBe(groups);
+});
+
+it('filters tracked pack files across all media, preserving real parent-only progress', () => {
+  const ids = { id: 'pack', state: 'DOWNLOADING' as const, speed: 75 };
+  const file = (name: string, state: 'downloading' | 'imported', index: number) => ({
+    name, size_bytes: 100, placed_path: null,
+    tracking: { index, state, done_bytes: state === 'imported' ? 100 : 25,
+      selected: true, ready: true, error: null, ticket: null },
+  });
+  const movie = makeTask({ ...ids, filename: 'Fixture Movie (2020).mkv', tmdb_id: 42, media_type: 'movie',
+    files: [file('A.mkv', 'downloading', 0), file('B.mkv', 'imported', 1)] });
+  const movies = buildTitleBatchGroups([movie]);
+  const active = filterBatchGroups(movies, '', 'DOWNLOADING');
+  expect(active[0]?.subItems?.map(({ label }) => label)).toEqual(['A.mkv']);
+  expect(active[0]?.actionTaskIds).toEqual([]);
+  const completed = titleGroupsToDisplayRows(filterBatchGroups(movies, '', 'COMPLETED'), 'COMPLETED');
+  expect(completed).toMatchObject([{ showJob: false, subItems: [{ label: 'B.mkv' }] }]);
+  const http = makeTask({ ...ids, id: 'http', tvdb_id: 79222, filename: 'Peppa.S09.Complete.mkv',
+    target: { kind: 'season', season: 9 }, size: 200, downloaded: 150,
+    files: ['Peppa.S09E01.mkv', 'Peppa.S09E02.mkv'].map((name) => ({ name, size_bytes: 100, placed_path: null })),
+  });
+  const [title] = filterBatchGroups(buildTitleBatchGroups([http]), '', 'DOWNLOADING');
+  expect(title?.seasons?.[0]).toMatchObject({ speed: 75, progress: 75, totalItems: 1 });
+  expect(title?.seasons?.[0]?.episodes.map(({ key, task }) => [key, leafStatus(task)])).toEqual([['http', 'DOWNLOADING']]);
 });

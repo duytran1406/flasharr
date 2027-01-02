@@ -99,9 +99,12 @@ impl Engine {
     ) -> Result<Arc<Self>, CoreError> {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .http1_only()
+            .tcp_nodelay(true)
             .connect_timeout(config.connect_timeout)
             .tcp_keepalive(TCP_KEEPALIVE)
             .pool_max_idle_per_host(IDLE_PER_HOST)
+            .pool_idle_timeout(Duration::from_secs(90))
             .build()
             .map_err(|_| {
                 CoreError::permanent("The download engine cannot start its HTTP client.")
@@ -233,7 +236,11 @@ impl Engine {
 
     /// Detaches a torrent from `librqbit` (preserving all files on disk) and
     /// re-queues it so a fresh SHA-1 integrity check runs on startup.
-    pub async fn recheck_torrent(&self, key: &str, _locator: Option<&Locator>) -> Result<(), CoreError> {
+    pub async fn recheck_torrent(
+        &self,
+        key: &str,
+        _locator: Option<&Locator>,
+    ) -> Result<(), CoreError> {
         let bt = self
             .run
             .bt()
@@ -241,9 +248,7 @@ impl Engine {
         let (payload, folder, join_handle) = {
             let mut inner = self.lock();
             let entry = inner.jobs.get_mut(key).ok_or_else(|| {
-                CoreError::invalid(
-                    "Only queued, paused, or active torrent jobs can be rechecked.",
-                )
+                CoreError::invalid("Only queued, paused, or active torrent jobs can be rechecked.")
             })?;
             if !matches!(entry.job.payload, JobPayload::Torrent(_)) {
                 return Err(CoreError::invalid("This download is not a BitTorrent job."));
@@ -404,9 +409,7 @@ impl Engine {
             }
             let progress_changed = entry.tracker.publish_if_changed(sampled).is_some();
             let item = self.item_with(key, entry, sampled);
-            if progress_changed
-                || item.files != entry.last_files
-                || item.title != entry.last_title
+            if progress_changed || item.files != entry.last_files || item.title != entry.last_title
             {
                 entry.last_files = item.files.clone();
                 entry.last_title = item.title.clone();
@@ -736,6 +739,9 @@ async fn remove_files(job: &Job, root: &Path, delete_files: bool) {
             crate::segment::record::remove(&crate::segment::record::record_path_for(&file.path))
                 .await;
         if delete_files {
+            let _ = fs::remove_dir_all(crate::hls::staging_dir_for(&file.path)).await;
+        }
+        if delete_files {
             let _ = fs::remove_file(&file.path).await;
         }
     }
@@ -976,7 +982,10 @@ mod tests {
 
         // Unsafe keys never escape download_root.
         for bad in ["", ".", "..", "../escape", "a/b", "a\\b"] {
-            assert!(dedicated_child_dir(&root, bad).is_none(), "expected {bad:?} rejected");
+            assert!(
+                dedicated_child_dir(&root, bad).is_none(),
+                "expected {bad:?} rejected"
+            );
         }
         assert!(engine.remove("../escape", true).await.is_err());
     }
@@ -1005,6 +1014,8 @@ mod tests {
                     expires_at: None,
                     reusable: false,
                     checksum: None,
+                    headers: Vec::new(),
+                    stream_kind: flasharr_core::ports::DirectLinkKind::File,
                 }]),
                 folder: "acq-http-1".to_owned(),
                 label: "flasharr".to_owned(),
@@ -1016,7 +1027,10 @@ mod tests {
         )
         .unwrap();
         remove_files(&job, &root, true).await;
-        assert!(!job_dir.exists(), "HTTP staging folder with subdirs should be removed");
+        assert!(
+            !job_dir.exists(),
+            "HTTP staging folder with subdirs should be removed"
+        );
         assert!(root.exists());
     }
 }

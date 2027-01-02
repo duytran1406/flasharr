@@ -142,11 +142,10 @@
     try {
       const result = await settingsStore.addAccount(email.trim(), password);
       if (result.success) {
-        toasts.success(result.message || 'Fshare account added');
+        toasts.info(result.message || 'Fshare settings saved.');
         onswitched?.();
         close();
       } else {
-        // v2 does not distinguish persisted-but-unverified
         toasts.error(result.message || 'Failed to add Fshare account');
       }
     } catch (error) {

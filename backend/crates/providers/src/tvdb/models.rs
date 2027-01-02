@@ -41,6 +41,19 @@ pub struct SeriesRecord {
     /// Character roster present on `/extended` with character & actor portraits.
     #[serde(default)]
     pub characters: Vec<CharacterRecord>,
+    /// External identifiers (IMDb, TMDB, etc.) present on `/extended`.
+    #[serde(default)]
+    pub remote_ids: Vec<RemoteId>,
+}
+
+/// One external identifier entry from TVDB `/series/{id}/extended`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteId {
+    pub id: Option<String>,
+    pub source_name: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: Option<u32>,
 }
 
 /// One character entry from TVDB `/series/{id}/extended`.
@@ -79,8 +92,16 @@ pub struct SeasonRecord {
 /// The `data` of `GET /series/{id}/episodes/{order}`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct EpisodePage {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty_vec")]
     pub episodes: Vec<Episode>,
+}
+
+fn null_as_empty_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// One episode. TVDB names the season `seasonNumber` and the episode `number`.
@@ -187,6 +208,13 @@ mod tests {
         .unwrap();
         assert_eq!(page.links.next, Some(2));
         assert_eq!(page.data.unwrap().episodes[0].number, Some(1));
+    }
+
+    #[test]
+    fn an_episode_page_accepts_null_episodes() {
+        let page: Paged<EpisodePage> =
+            serde_json::from_str(r#"{"status":"success","data":{"episodes":null}}"#).unwrap();
+        assert!(page.data.unwrap().episodes.is_empty());
     }
 
     #[test]

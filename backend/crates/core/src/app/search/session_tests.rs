@@ -70,9 +70,21 @@ fn a_shown_group_gains_the_second_source_without_moving() {
             uri: SensitiveUrl::new("magnet:?xt=urn:btih:abc"),
         },
     };
+    let id = first.id.clone();
     session.add_candidates(vec![first]);
     let before = session.all_groups();
+    second.files.push(PackFileInfo {
+        name: "E01.mkv".into(),
+        path: "Season 1/E01.mkv".into(),
+        size_bytes: 100,
+        file_id: None,
+        season: Some(1),
+        episodes: vec![1],
+    });
     let batch = session.add_candidates(vec![second]);
+    let grab = session.candidate(&id).unwrap();
+    assert_eq!(grab.source.as_str(), "a");
+    assert_eq!(grab.files[0].path, "Season 1/E01.mkv");
     let after = session.all_groups();
     assert_eq!(before.len(), 1);
     assert_eq!(after.len(), 1);

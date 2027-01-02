@@ -508,7 +508,7 @@
         'Query your external Prowlarr server across all enabled torrent and Usenet indexers.',
       statusText: prowlarrStatusText,
       accent: '#f97316',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #f97316 12%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #f97316 8%, transparent), transparent 70%)',
     },
     {
       id: 'fshare',
@@ -517,16 +517,15 @@
         'Sync curated Vietnamese Fshare folders for fast direct HTTPS discovery and grabbing.',
       statusText: `${displayedFolderCount.toLocaleString()} folders`,
       accent: '#ef5350',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #ef5350 11%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #ef5350 7%, transparent), transparent 70%)',
     },
     {
       id: 'stremio',
       title: 'Stremio Addons',
-      summary:
-        'Install and prioritize Stremio manifest addons for streaming and torrent release search.',
+      summary: 'Install and prioritize manifest addons for streaming and torrent release search.',
       statusText: 'Addons',
       accent: '#9966CC',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #9966CC 12%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #9966CC 8%, transparent), transparent 70%)',
     },
   ]);
 </script>
@@ -1205,11 +1204,10 @@
     flex-direction: column;
     gap: var(--cui-space-md);
     min-width: 0;
-    padding: 18px 20px;
+    padding: 20px 22px;
     border: 1px solid var(--cui-line);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-sm);
-    background: color-mix(in srgb, var(--cui-surface-2) 82%, transparent);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-2);
     overflow: hidden;
   }
 
@@ -1231,8 +1229,7 @@
     margin: 0;
     color: var(--cui-text-primary);
     font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: -0.01em;
   }
 
   .kv-stack {
@@ -1282,10 +1279,10 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 12px;
+    padding: 12px 14px;
     border: 1px solid var(--cui-line);
-    clip-path: var(--cui-chamfer-xs);
-    background: color-mix(in srgb, var(--cui-surface-1) 88%, transparent);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-1);
   }
 
   .kpi-cell small {

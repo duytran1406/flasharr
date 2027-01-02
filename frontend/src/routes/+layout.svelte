@@ -30,6 +30,7 @@
   import DubbingCueReviewModal from '$lib/components/dubbing/DubbingCueReviewModal.svelte';
   import DubbingJobModal from '$lib/components/dubbing/DubbingJobModal.svelte';
   import DubbingWizardModal from '$lib/components/dubbing/DubbingWizardModal.svelte';
+  import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
   import { dubbingStore } from '$lib/stores/dubbing.svelte';
   import { capabilities } from '$lib/stores/capabilities.svelte';
   import { ToastStack } from '@media-set/core-ui';
@@ -455,12 +456,43 @@
     <AddDownloadModal bind:isOpen={ui.addDownloadModalOpen} />
     <SmartGrabModal />
     <DubbingWizardModal />
-  {:else}
-    <DubbingJobModal
-      open={dubbingStore.modalOpen && dubbingStore.uiMode === 'tracker'}
-      onClose={() => dubbingStore.closeModal()}
-    />
   {/if}
+  <DubbingJobModal
+    open={dubbingStore.activeSurface === 'tracker'}
+    onBackToWizard={!isViewer && dubbingStore.context
+      ? () => {
+          dubbingStore.resumedExisting = false;
+          dubbingStore.modalMode = 'wizard';
+        }
+      : undefined}
+    onClose={() => dubbingStore.closeModal()}
+  />
+  <SubtitleModal
+    open={dubbingStore.activeSurface === 'subtitle'}
+    onClose={() => dubbingStore.closeSubtitleHub()}
+    onReturnToWizard={dubbingStore.subtitleHubReturnToWizard
+      ? () => dubbingStore.returnToWizardFromSubtitleHub()
+      : undefined}
+    onOpenJob={(jobId) => void dubbingStore.openJobFromSubtitleHub(jobId)}
+    onStartDubbing={!isViewer &&
+    capabilities.has('dubbing') &&
+    Boolean(dubbingStore.subtitleHubTarget?.dubbingScope) &&
+    !dubbingStore.subtitleHubReturnToWizard
+      ? () => void dubbingStore.handoverSubtitleHubToDubbing()
+      : undefined}
+    title={dubbingStore.subtitleHubTarget?.title ?? 'Subtitles'}
+    fileId={dubbingStore.subtitleHubTarget?.fileId ?? null}
+    movieId={dubbingStore.subtitleHubTarget?.movieId ?? null}
+    tmdbId={dubbingStore.subtitleHubTarget?.tmdbId ?? null}
+    seriesId={dubbingStore.subtitleHubTarget?.seriesId ?? null}
+    season={dubbingStore.subtitleHubTarget?.season ?? null}
+    episode={dubbingStore.subtitleHubTarget?.episode ?? null}
+    hasFile={dubbingStore.subtitleHubTarget?.hasFile ?? false}
+    canonicalPath={dubbingStore.subtitleHubTarget?.canonicalPath ?? null}
+    mediaType={dubbingStore.subtitleHubTarget?.mediaType ?? null}
+    seasonMissingEpisodes={dubbingStore.subtitleHubTarget?.seasonMissingEpisodes ?? []}
+    initialTab={dubbingStore.subtitleHubTarget?.initialTab ?? 'tracks'}
+  />
   <DubbingCueReviewModal
     open={Boolean(dubbingStore.reviewJobId)}
     jobId={dubbingStore.reviewJobId}

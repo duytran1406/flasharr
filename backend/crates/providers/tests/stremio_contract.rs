@@ -339,6 +339,10 @@ fn the_coverage_of_a_pack_is_its_episodes() {
             },
             debrid: None,
             playback_url: None,
+            proxy_headers: Vec::new(),
+            stream_format: flasharr_core::domain::locator::StreamFormat::Unknown,
+            is_hls: false,
+            is_dash: false,
         }],
     )];
     let covered = compute_coverage(1, &targets, &results);

@@ -240,8 +240,24 @@ async fn movie_is_never_sent_to_sonarr() {
 
 #[tokio::test]
 async fn imported_reaches_completed() {
+    use crate::domain::acquisition::{AcquisitionFileState, AcquisitionFileTracking};
     let repo = Arc::new(InMemoryAcquisitionRepo::new());
-    let acq = acquisition_placing("a1");
+    let mut acq = acquisition_placing("a1");
+    acq.files[0].tracking = Some(AcquisitionFileTracking {
+        index: Some(0),
+        done_bytes: 1_000_000,
+        selected: true,
+        ready: true,
+        state: AcquisitionFileState::Downloaded,
+        error: None,
+        ticket: None,
+        import_started_at: None,
+    });
+    acq.files.push(AcquisitionFile {
+        name: "trailer.mkv".into(),
+        placed_path: None,
+        ..acq.files[0].clone()
+    });
     repo.insert(&acq).await.unwrap();
 
     let library = Arc::new(FakeLibraryManager::new(LibraryKind::Radarr));
@@ -256,6 +272,14 @@ async fn imported_reaches_completed() {
     let stored = repo.get(&acq.id).await.unwrap().unwrap();
     assert_eq!(stored.state, AcquisitionState::Completed);
     assert_eq!(stored.error, None);
+    assert_eq!(
+        stored.files[0].tracking.as_ref().unwrap().state,
+        AcquisitionFileState::Imported
+    );
+    assert_eq!(
+        stored.files[1].tracking.as_ref().unwrap().state,
+        AcquisitionFileState::Skipped
+    );
     // request_import once, import_status once.
     assert_eq!(library.import_calls.count(), 1);
     assert!(library.status_calls.count() >= 1);

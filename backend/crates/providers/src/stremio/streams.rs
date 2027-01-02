@@ -1,6 +1,9 @@
 //! Parsing the streams an add-on returns.
 
-use flasharr_core::domain::{locator::SensitiveUrl, CoreError};
+use flasharr_core::domain::{
+    locator::{SensitiveUrl, StreamFormat, StreamHeader},
+    CoreError,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::common::net_guard::is_disallowed_ip;
@@ -30,10 +33,22 @@ pub struct StreamCandidate {
     /// Embedded Debrid provider + instant-cache state reported by the add-on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debrid: Option<DebridStreamHint>,
-    /// Direct HTTPS playback URL returned by a Debrid-configured add-on.
+    /// Direct HTTPS playback URL returned by a Debrid-configured or HTTP/HLS add-on.
     /// Never serialized so credentials/tokens embedded in add-on URLs never leak.
     #[serde(skip)]
     pub playback_url: Option<SensitiveUrl>,
+    /// Sanitized request headers from `behaviorHints.proxyHeaders.request` (never serialized).
+    #[serde(skip)]
+    pub proxy_headers: Vec<StreamHeader>,
+    /// Detected container/protocol format for direct HTTP/HLS/DASH streams.
+    #[serde(default)]
+    pub stream_format: StreamFormat,
+    /// True when the playback URL or stream metadata indicates HLS (`.m3u8`).
+    #[serde(default)]
+    pub is_hls: bool,
+    /// True when the playback URL or stream metadata indicates DASH (`.mpd`).
+    #[serde(default)]
+    pub is_dash: bool,
 }
 
 /// The hints of a stream, sanitised.
@@ -120,24 +135,59 @@ fn parse_one_stream(stream: RawStream) -> Option<StreamCandidate> {
         .filter(|h| valid_btih(h))
         .or_else(|| extract_binge_group_hash(&stream.behavior_hints))
         .or(url_hash);
-    let meta_blob = stream
-        .title
-        .as_deref()
-        .or(stream.description.as_deref())
-        .unwrap_or("");
+    let meta_blob = match (
+        stream.title.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        stream
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    ) {
+        (Some(t), Some(d)) if t != d => format!("{t}\n{d}"),
+        (Some(t), _) => t.to_owned(),
+        (None, Some(d)) => d.to_owned(),
+        (None, None) => String::new(),
+    };
     let mut hints = sanitize_behavior_hints(&stream.behavior_hints);
-    hints.stream_title = extract_clean_release_line(meta_blob);
+    hints.stream_title = extract_clean_release_line(&meta_blob);
     if hints.filename.is_some() && hints.stream_title == hints.filename {
         hints.stream_title = None;
     }
-    hints.seeders = extract_emoji_seeders(meta_blob);
+    hints.seeders = extract_emoji_seeders(&meta_blob).or_else(|| {
+        stream
+            .behavior_hints
+            .get("seeders")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| u32::try_from(n).ok())
+    });
     if hints.video_size.is_none() {
-        hints.parsed_size = extract_emoji_size_bytes(meta_blob);
+        hints.parsed_size = extract_emoji_size_bytes(&meta_blob);
     }
-    let debrid = detect_debrid_hint(stream.name.as_deref(), meta_blob, stream.url.as_deref());
-    let has_release_name = hints.filename.is_some() || hints.stream_title.is_some();
-    if hash.is_none() && !(playback_url.is_some() && (debrid.is_some() || has_release_name)) {
+    let debrid = detect_debrid_hint(stream.name.as_deref(), &meta_blob, stream.url.as_deref());
+    let proxy_headers = extract_proxy_headers(&stream.behavior_hints);
+    let (stream_format, is_hls, is_dash) = detect_stream_kind(
+        playback_url.as_ref().map(SensitiveUrl::expose),
+        stream.name.as_deref(),
+        &meta_blob,
+    );
+    let has_name_fallback = hints.filename.is_some()
+        || hints.stream_title.is_some()
+        || stream.name.as_deref().is_some_and(|n| !n.trim().is_empty());
+    if hash.is_none() && !(playback_url.is_some() && (debrid.is_some() || has_name_fallback)) {
         return None;
+    }
+    if hints.stream_title.is_none() && hints.filename.is_none() {
+        hints.stream_title = stream
+            .name
+            .as_deref()
+            .map(|n| {
+                n.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .filter(|n| !n.is_empty());
     }
     Some(StreamCandidate {
         info_hash: hash.unwrap_or_default(),
@@ -145,6 +195,10 @@ fn parse_one_stream(stream: RawStream) -> Option<StreamCandidate> {
         behavior_hints: hints,
         debrid,
         playback_url,
+        proxy_headers,
+        stream_format,
+        is_hls,
+        is_dash,
     })
 }
 
@@ -205,8 +259,11 @@ fn detect_debrid_hint(
     raw_url: Option<&str>,
 ) -> Option<DebridStreamHint> {
     let name_str = name.unwrap_or("");
-    let meta_head = meta_blob.lines().next().unwrap_or("");
-    let badge_text = format!("{name_str}\n{meta_head}");
+    let badge_text = if meta_blob.is_empty() {
+        name_str.to_owned()
+    } else {
+        format!("{name_str}\n{meta_blob}")
+    };
     let badge_lower = badge_text.to_ascii_lowercase();
     let name_lower = name_str.to_ascii_lowercase();
 
@@ -217,10 +274,22 @@ fn detect_debrid_hint(
         || badge_lower.contains("uncached")
         || name_lower.contains("download")
         || has_bracketed_download(&badge_lower);
+    let has_instant_word = std::iter::once(name_lower.as_str())
+        .chain(
+            meta_blob
+                .lines()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty() && !is_video_line(l)),
+        )
+        .any(|line| {
+            line.split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| matches!(w.to_ascii_lowercase().as_str(), "instant" | "cached"))
+        });
     let has_instant = !has_uncached
         && (badge_text.contains('⚡')
             || badge_text.contains('✅')
-            || has_instant_provider_token(&badge_lower));
+            || has_instant_provider_token(&badge_lower)
+            || has_instant_word);
 
     match (provider, has_instant, has_uncached) {
         (Some(slug), true, false) => Some(DebridStreamHint {
@@ -552,6 +621,76 @@ fn safe_hint(value: &str) -> Option<String> {
     .then(|| value.to_owned())
 }
 
+fn extract_proxy_headers(behavior_hints: &serde_json::Value) -> Vec<StreamHeader> {
+    const MAX_HEADERS: usize = 8;
+    const MAX_VALUE_BYTES: usize = 2048;
+    let Some(obj) = behavior_hints
+        .get("proxyHeaders")
+        .and_then(|v| v.get("request"))
+        .and_then(|v| v.as_object())
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (k, v) in obj {
+        if out.len() >= MAX_HEADERS {
+            break;
+        }
+        let lower = k.trim().to_ascii_lowercase();
+        if !matches!(
+            lower.as_str(),
+            "referer" | "origin" | "user-agent" | "cookie" | "accept"
+        ) {
+            continue;
+        }
+        let Some(val) = v
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= MAX_VALUE_BYTES)
+        else {
+            continue;
+        };
+        if val.contains('\r') || val.contains('\n') {
+            continue;
+        }
+        out.push(StreamHeader {
+            name: k.trim().to_owned(),
+            value: val.to_owned(),
+        });
+    }
+    out
+}
+
+fn detect_stream_kind(
+    url: Option<&str>,
+    name: Option<&str>,
+    meta_blob: &str,
+) -> (StreamFormat, bool, bool) {
+    let url_low = url.unwrap_or("").to_ascii_lowercase();
+    let meta_low = format!("{} {meta_blob}", name.unwrap_or("")).to_ascii_lowercase();
+    let is_hls = url_low.contains(".m3u8")
+        || meta_low
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|t| matches!(t, "hls" | "m3u8"));
+    let is_dash = !is_hls
+        && (url_low.contains(".mpd")
+            || meta_low
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|t| matches!(t, "dash" | "mpd")));
+    let format = if is_hls {
+        StreamFormat::Hls
+    } else if is_dash {
+        StreamFormat::Dash
+    } else if url_low.contains(".mkv") {
+        StreamFormat::Mkv
+    } else if url_low.contains(".mp4") || url_low.contains(".m4v") {
+        StreamFormat::Mp4
+    } else {
+        StreamFormat::Unknown
+    };
+    (format, is_hls, is_dash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -742,5 +881,58 @@ mod tests {
         assert!(!valid_btih(&"0".repeat(32)));
         assert!(!valid_btih(&"1".repeat(32)));
         assert!(!valid_btih(&"8".repeat(32)));
+    }
+
+    #[test]
+    fn detects_multiline_aiostreams_debrid_badge_and_combines_title_description() {
+        let body = r#"{"streams":[{
+            "name":"1080p WEB-DL",
+            "title":"[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - 01 [1080p].mkv",
+            "description":"💾 466 MiB\n⚡ TorBox Cached | NyaaSi",
+            "url":"https://aiostreams.elfhosted.com/playback/opaque-token",
+            "behaviorHints":{"seeders":7}
+        }]}"#;
+        let streams = parse_streams(body.as_bytes()).unwrap();
+        assert_eq!(streams.len(), 1);
+        assert_eq!(
+            streams[0].behavior_hints.stream_title.as_deref(),
+            Some("[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - 01 [1080p].mkv")
+        );
+        assert_eq!(streams[0].behavior_hints.seeders, Some(7));
+        assert_eq!(
+            streams[0].debrid,
+            Some(DebridStreamHint {
+                provider: "torbox".into(),
+                instant_cached: true,
+            })
+        );
+        assert!(streams[0].playback_url.is_some());
+    }
+
+    #[test]
+    fn parses_non_debrid_hls_stream_and_redacts_proxy_headers() {
+        let body = r#"{"streams":[{
+            "name":"MovieBox Fast • 1080p",
+            "title":"HLS • 400ms",
+            "url":"https://cdn.example.net/master.m3u8",
+            "behaviorHints":{
+                "proxyHeaders":{
+                    "request":{
+                        "Referer":"https://vidrock.net/",
+                        "Cookie":"session=super-secret",
+                        "X-Ignored":"should-drop"
+                    }
+                }
+            }
+        }]}"#;
+        let streams = parse_streams(body.as_bytes()).unwrap();
+        assert_eq!(streams.len(), 1);
+        assert!(streams[0].is_hls);
+        assert!(!streams[0].is_dash);
+        assert_eq!(streams[0].stream_format, StreamFormat::Hls);
+        assert_eq!(streams[0].proxy_headers.len(), 2);
+        let wire = serde_json::to_string(&streams).unwrap();
+        assert!(!wire.contains("super-secret"));
+        assert!(!wire.contains("cdn.example.net"));
     }
 }

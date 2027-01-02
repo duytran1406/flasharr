@@ -227,6 +227,7 @@ async fn run_file(
         workers: ctx.workers(),
     };
     let mut budget = Budget::default();
+    let mut stream_refresh_attempt: u32 = 0;
     let mut pending: Option<Failure> = None;
     loop {
         let failure = match pending.take() {
@@ -241,6 +242,7 @@ async fn run_file(
                     Err(failure) => {
                         if file.done.load(Ordering::Relaxed) > before {
                             budget.reset();
+                            stream_refresh_attempt = 0;
                         }
                         failure
                     }
@@ -250,8 +252,25 @@ async fn run_file(
         if failure == Failure::Cancelled {
             return Err(RunEnd::Stopped);
         }
-        pending = next_step(ctx, job, file, cancel, &mut budget, failure).await?;
+        pending = next_step(
+            ctx,
+            job,
+            file,
+            cancel,
+            &mut budget,
+            &mut stream_refresh_attempt,
+            failure,
+        )
+        .await?;
     }
+}
+
+fn is_ephemeral_stream(job: &Job, file: &FileTarget) -> bool {
+    file.link().stream_kind == flasharr_core::ports::DirectLinkKind::Hls
+        || job
+            .resolver
+            .as_ref()
+            .is_some_and(|provider| provider.as_str() == "direct_stream")
 }
 
 /// Applies the policy for one failure. Returns a follow-up failure when a link
@@ -262,28 +281,54 @@ async fn next_step(
     file: &FileTarget,
     cancel: &CancellationToken,
     budget: &mut Budget,
+    stream_refresh_attempt: &mut u32,
     failure: Failure,
 ) -> Result<Option<Failure>, RunEnd> {
+    let ephemeral = is_ephemeral_stream(job, file);
     let name = file.link().file_name;
-    match retry::action_for(&failure) {
+    let action = if ephemeral && matches!(failure, Failure::BadContent { .. }) {
+        // On ephemeral streams, an HTTP 200 HTML/JSON token-expired response
+        // should trigger link re-materialization rather than failing immediately.
+        Action::Refresh {
+            max: 3,
+            delay: retry::stream_refresh_delay(*stream_refresh_attempt),
+        }
+    } else {
+        retry::action_for(&failure)
+    };
+    let exhaust = |f: &Failure| {
+        if ephemeral {
+            retry::exhausted_for_stream(f)
+        } else {
+            retry::exhausted(f)
+        }
+    };
+    match action {
         Action::Fail(error) => {
             tracing::warn!(acquisition = %job.acquisition, file = %name, reason = %retry::describe(&failure), "download failed");
             Err(RunEnd::Failed(error))
         }
         Action::Retry { kind, max, delay } => {
             if !budget.allow(kind, max) {
-                return Err(RunEnd::Failed(retry::exhausted(&failure)));
+                return Err(RunEnd::Failed(exhaust(&failure)));
             }
             tracing::info!(acquisition = %job.acquisition, file = %name, reason = %retry::describe(&failure), ?delay, "retrying");
             wait(ctx, delay, cancel).await?;
             Ok(None)
         }
         Action::Refresh { max, delay } => {
-            if !budget.allow(Kind::Refresh, max) {
-                return Err(RunEnd::Failed(retry::exhausted(&failure)));
+            let (effective_max, effective_delay) = if ephemeral {
+                let d = retry::stream_refresh_delay(*stream_refresh_attempt);
+                *stream_refresh_attempt = stream_refresh_attempt.saturating_add(1);
+                (max.max(5), d)
+            } else {
+                (max, delay)
+            };
+            if !budget.allow(Kind::Refresh, effective_max) {
+                return Err(RunEnd::Failed(exhaust(&failure)));
             }
-            tracing::info!(acquisition = %job.acquisition, file = %name, reason = %retry::describe(&failure), "asking for a fresh link");
-            wait(ctx, delay, cancel).await?;
+            tracing::info!(acquisition = %job.acquisition, file = %name, reason = %retry::describe(&failure), ?effective_delay, "asking for a fresh link");
+            wait(ctx, effective_delay, cancel).await?;
             Ok(refresh(ctx, job, file, cancel).await?.err())
         }
     }

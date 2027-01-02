@@ -29,7 +29,6 @@ import {
   toggleSubtitleWaterfall,
 } from './dubbingWizardHelpers';
 import DubbingEngineOverrides from './DubbingEngineOverrides.svelte';
-import DubbingHandoverModal from './DubbingHandoverModal.svelte';
 import DubbingJobModal from './DubbingJobModal.svelte';
 import DubbingVoicePicker from './DubbingVoicePicker.svelte';
 import DubbingWizardModal from './DubbingWizardModal.svelte';
@@ -47,7 +46,6 @@ import pipelineStepsSrc from './lucian/LucianPipelineSteps.svelte?raw';
 import voiceLoaderSrc from './lucian/LucianVoiceLoaderBanner.svelte?raw';
 import approvalCardSrc from './lucian/LucianApprovalCard.svelte?raw';
 import thinkingAccordionSrc from './lucian/LucianThinkingAccordion.svelte?raw';
-import handoverSrc from './DubbingHandoverModal.svelte?raw';
 import dubbingStoreSrc from '../../stores/dubbing.svelte.ts?raw';
 import titleFilesPanelSrc from '../media/TitleFilesPanel.svelte?raw';
 
@@ -108,10 +106,10 @@ describe('Adaptive Obsidian Dubbing Wizard & Job Inspector', () => {
     expect(wizardSrc).toContain('size="xl"');
     expect(wizardSrc).toContain('noPad');
     expect(wizardSrc).toContain('LucianWizardShell');
-    expect(wizardSrc).toContain('Media & Preflight');
-    expect(wizardSrc).toContain('Casting');
-    expect(wizardSrc).toContain('Bible & Glossaries');
-    expect(wizardSrc).toContain('Output & Launch');
+    expect(wizardSrc).toContain('Context & Bible');
+    expect(wizardSrc).toContain('Dub: Casting (Optional)');
+    expect(wizardSrc).toContain('Subtitles');
+    expect(wizardSrc).toContain('Dub: Launch (Optional)');
     expect(wizardSrc).toContain('Advanced Settings');
     expect(wizardSrc).toContain('DubbingAdvancedSettingsModal');
     expect(wizardSrc).toContain('DubbingCastingGrid');
@@ -136,7 +134,9 @@ describe('Adaptive Obsidian Dubbing Wizard & Job Inspector', () => {
     expect(voiceLoaderSrc).toContain('Lucian UX/UI Prompt #084');
     expect(approvalCardSrc).toContain('Lucian UX/UI Prompt #455');
     expect(thinkingAccordionSrc).toContain('Lucian UX/UI Prompt #453');
-    expect(handoverSrc).toContain('<DubbingWizardModal />');
+    expect(wizardSrc).not.toContain('<DubbingJobModal');
+    expect(wizardSrc).toContain('<SubtitleModal');
+    expect(wizardSrc).toContain('embedded');
     expect(titleFilesPanelSrc).toContain('{ fileId: file.id }');
 
     // Enforce zero native <select> tags across all dubbing components.
@@ -548,7 +548,6 @@ describe('Adaptive Obsidian Dubbing Wizard & Job Inspector', () => {
 
   it('exposes explicit sessionRevision reset and keyboard-safe episode switching in Svelte SSR', () => {
     const wizardRender = render(DubbingWizardModal);
-    const handoverRender = render(DubbingHandoverModal);
     const jobRender = render(DubbingJobModal, {
       props: { open: false, onClose: vi.fn() },
     });
@@ -589,7 +588,7 @@ describe('Adaptive Obsidian Dubbing Wizard & Job Inspector', () => {
     });
 
     expect(typeof wizardRender.body).toBe('string');
-    expect(typeof handoverRender.body).toBe('string');
+    expect(typeof wizardRender.body).toBe('string');
     expect(typeof jobRender.body).toBe('string');
     expect(engineRender.body).toContain('Advanced / Engine Overrides');
     expect(pickerRender.body).toContain('Customize Voices / Pre-Cast');

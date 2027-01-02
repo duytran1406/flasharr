@@ -6,6 +6,7 @@ pub mod embedded_arr_wiring;
 pub mod log_buffer;
 pub mod p0_tasks;
 mod qbit_tasks;
+pub mod sources_wiring;
 pub mod system;
 pub mod tasks;
 pub mod wiring;

@@ -244,7 +244,7 @@
   .tile-icon-box {
     width: 36px;
     height: 36px;
-    clip-path: var(--cui-chamfer-xs);
+    border-radius: var(--cui-radius-card, 8px);
     border: 1px solid color-mix(in srgb, var(--cui-primary) 34%, var(--cui-line));
     background: var(--cui-surface-1);
     color: var(--cui-primary);

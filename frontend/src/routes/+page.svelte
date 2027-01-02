@@ -578,7 +578,7 @@
 <style>
   .dashboard-page {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(320px, 31%, 420px);
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 31%, 420px);
     gap: var(--cui-space-md);
     padding: var(--cui-space-md) var(--cui-screen-margin);
     height: 100%;
@@ -831,10 +831,10 @@
     }
     .column-b {
       overflow: visible;
-      grid-template-rows: 288px auto 208px;
+      grid-template-rows: minmax(240px, auto) auto minmax(180px, auto);
     }
   }
-  @media (max-width: 1080px) {
+  @media (max-width: 960px) {
     .dashboard-page {
       grid-template-columns: minmax(0, 1fr);
     }

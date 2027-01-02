@@ -79,10 +79,17 @@ pub fn api_router(state: AppState) -> Router {
 pub fn build_api(state: AppState, entries: Vec<RouteEntry>) -> Router {
     let mut public = Router::new();
     let mut protected = Router::new();
+    let mut bazarr = Router::new();
+    let mut has_bazarr = false;
     let mut has_protected = false;
     for route in entries {
         if is_public(route.verb, route.path) {
             public = public.route(route.path, route.handler);
+        } else if route.verb == routes::Verb::Get
+            && routes::bazarr_catalog::is_catalog_path(route.path)
+        {
+            bazarr = bazarr.route(route.path, route.handler);
+            has_bazarr = true;
         } else {
             protected = protected.route(route.path, route.handler);
             has_protected = true;
@@ -94,8 +101,15 @@ pub fn build_api(state: AppState, entries: Vec<RouteEntry>) -> Router {
             require_session,
         ));
     }
+    if has_bazarr {
+        bazarr = bazarr.route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            routes::bazarr_catalog::require_catalog_key,
+        ));
+    }
     public
         .merge(protected)
+        .merge(bazarr)
         .route("/api", any(api_not_found))
         .route("/api/", any(api_not_found))
         .route("/api/*rest", any(api_not_found))

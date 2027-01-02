@@ -998,3 +998,262 @@ async fn delete_series_removes_catalog_immediately_and_cleans_files_in_backgroun
     assert!(!ep1.exists(), "ep1 should be deleted in background");
     assert!(!ep2.exists(), "ep2 should be deleted in background");
 }
+
+#[tokio::test]
+async fn bazarr_reads_embedded_catalog_with_a_revocable_read_only_key() {
+    use flasharr_core::app::embedded_arr::{CatalogFile, CatalogMediaKind};
+
+    const SONARR: &str = "/api/arr/sonarr/api/v3";
+    const RADARR: &str = "/api/arr/radarr/api/v3";
+    const KEY_ROUTE: &str = "/api/arr/bazarr/key";
+    let app = TestApp::boot().await;
+    let (status, key) = app.call(Method::POST, KEY_ROUTE, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let key = key["api_key"].as_str().unwrap();
+    let get = |path: String, auth: &'static str| {
+        let router = app.router.clone();
+        let mut request = Request::builder().uri(match auth {
+            "query" => format!(
+                "{path}{}apikey={key}",
+                if path.contains('?') { '&' } else { '?' }
+            ),
+            _ => path,
+        });
+        if auth == "header" {
+            request = request.header("X-Api-Key", key);
+        }
+        async move {
+            let response = router
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+        }
+    };
+    let series_path = format!("{SONARR}/series/");
+    assert_eq!(
+        get(series_path.clone(), "none").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get(format!("{series_path}?apikey=invalid"), "none").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get("/api/library/series".into(), "header").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get("/api/auth/me".into(), "query").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get("/api/arr/sonarr/api/system/status".into(), "query")
+            .await
+            .1["version"],
+        "4.0.9.2421"
+    );
+    assert_eq!(
+        get(format!("{RADARR}/system/status"), "header").await.1["flasharrVersion"],
+        "3.0.0"
+    );
+    assert_eq!(
+        get(format!("{SONARR}/episode"), "query").await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        get(format!("{SONARR}/episode?seriesId=999999"), "query")
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    let repo: &dyn EmbeddedCatalogStore = &app.repo;
+    let now = 1_750_000_000_000;
+    let root = repo
+        .list_root_folders(LibraryKind::Sonarr)
+        .await
+        .unwrap()
+        .remove(0);
+    let root_movies = repo
+        .list_root_folders(LibraryKind::Radarr)
+        .await
+        .unwrap()
+        .remove(0);
+    let profile = repo
+        .list_quality_profiles(LibraryKind::Sonarr)
+        .await
+        .unwrap()
+        .remove(0);
+    let movie_profile = repo
+        .list_quality_profiles(LibraryKind::Radarr)
+        .await
+        .unwrap()
+        .remove(0);
+    let tag = repo.ensure_tag("subsource", now).await.unwrap();
+    let series = repo
+        .insert_series(
+            &CatalogSeries {
+                tvdb_id: 473971,
+                tmdb_id: Some(294484),
+                imdb_id: Some("tt37626996".into()),
+                title: "Us In Wonderland".into(),
+                title_folded: "us in wonderland".into(),
+                year: Some(2026),
+                root_folder_id: root.id,
+                folder_path: format!("{}/Us In Wonderland (2026)", root.path),
+                quality_profile_id: profile.id,
+                tags: vec![tag.label.clone()],
+                ..CatalogSeries::default()
+            },
+            &[],
+            &(1..=3)
+                .map(|episode_number| CatalogEpisode {
+                    season_number: 1,
+                    episode_number,
+                    title: format!("Episode {episode_number}"),
+                    ..CatalogEpisode::default()
+                })
+                .collect::<Vec<_>>(),
+            now,
+        )
+        .await
+        .unwrap();
+    let video = CatalogFile {
+        kind: CatalogMediaKind::Episode,
+        absolute_path: format!(
+            "{}/Season 1/Us In Wonderland (2026) - S01E01-E02.mkv",
+            series.folder_path
+        ),
+        relative_path: "Season 1/Us In Wonderland (2026) - S01E01-E02.mkv".into(),
+        size_bytes: 500_000_000,
+        quality_name: "WEB-DL-1080p".into(),
+        resolution: Some("1080p".into()),
+        probed_json: "{}".into(),
+        ..CatalogFile::default()
+    };
+    let stored = repo
+        .register_episode_file(series.id, &[(1, 1), (1, 2)], &video, true, now)
+        .await
+        .unwrap()
+        .stored;
+    let movie = repo
+        .save_movie(
+            &CatalogMovie {
+                tmdb_id: 27205,
+                title: "Inception".into(),
+                year: Some(2010),
+                root_folder_id: root_movies.id,
+                folder_path: format!("{}/Inception (2010)", root_movies.path),
+                quality_profile_id: movie_profile.id,
+                ..CatalogMovie::default()
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    let movie_video = CatalogFile {
+        kind: CatalogMediaKind::Movie,
+        absolute_path: format!("{}/Inception (2010).mkv", movie.folder_path),
+        relative_path: "Inception (2010).mkv".into(),
+        ..video
+    };
+    let film = repo
+        .register_movie_file(movie.id, &movie_video, true, now)
+        .await
+        .unwrap()
+        .stored;
+
+    let (status, series_list) = get(series_path.clone(), "query").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(series_list[0]["id"], series.id);
+    assert_eq!(series_list[0]["tvdbId"], 473971);
+    assert_eq!(series_list[0]["imdbId"], "tt37626996");
+    assert_eq!(series_list[0]["monitored"], false);
+    assert_eq!(series_list[0]["tags"], json!([tag.id]));
+    assert_eq!(
+        get(format!("{SONARR}/tag"), "query").await.1[0]["label"],
+        "subsource"
+    );
+    assert_eq!(
+        get(format!("{RADARR}/rootfolder"), "query").await.1[0]["path"],
+        root_movies.path
+    );
+
+    let episodes_path = format!(
+        "{SONARR}/episode?seriesId={}&includeEpisodeFile=true",
+        series.id
+    );
+    let (status, episodes) = get(episodes_path.clone(), "query").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(episodes[0]["seasonNumber"], 1);
+    assert_eq!(episodes[1]["episodeNumber"], 2);
+    assert_eq!(episodes[0]["episodeFile"]["path"], stored.absolute_path);
+    assert_eq!(episodes[1]["episodeFileId"], stored.id);
+    assert_eq!(
+        episodes[0]["episodeFile"]["quality"]["quality"]["name"],
+        "WEBDL-1080p"
+    );
+    assert_eq!(episodes[2]["hasFile"], false);
+    assert!(episodes[2].get("episodeFile").is_none());
+    let ep_id = episodes[0]["id"].as_i64().unwrap();
+    assert_eq!(
+        get(format!("{SONARR}/episode/{ep_id}"), "header").await.1,
+        episodes[0]
+    );
+    assert_eq!(
+        get(format!("{SONARR}/episodeFile/{}", stored.id), "query")
+            .await
+            .1["id"],
+        stored.id
+    );
+    assert_eq!(
+        get(format!("{SONARR}/episodeFile/{}", film.id), "query")
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, movies) = get(format!("{RADARR}/movie"), "query").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(movies[0]["hasFile"], true);
+    assert_eq!(movies[0]["movieFile"]["path"], film.absolute_path);
+    assert_eq!(
+        get(format!("{RADARR}/movie/{}", movie.id), "query").await.1,
+        movies[0]
+    );
+
+    for history in [
+        format!("{SONARR}/history?eventType=1&episodeId={ep_id}"),
+        format!("{RADARR}/history?eventType=1&movieIds={}", movie.id),
+    ] {
+        assert_eq!(
+            get(history.clone(), "none").await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (status, body) = get(history, "query").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["records"], json!([]));
+        assert_eq!(body["totalRecords"], 0);
+    }
+
+    let req = Request::builder()
+        .method(Method::DELETE)
+        .uri(format!("{RADARR}/movie/{}?apikey={key}", movie.id))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.router.clone().oneshot(req).await.unwrap().status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    app.repo.remove_file(stored.id).await.unwrap();
+    let (_, after) = get(episodes_path, "query").await;
+    assert_eq!(after[0]["id"], ep_id);
+    assert_eq!(after[0]["hasFile"], false);
+    assert_eq!(
+        app.call(Method::DELETE, KEY_ROUTE, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(get(series_path, "query").await.0, StatusCode::UNAUTHORIZED);
+}

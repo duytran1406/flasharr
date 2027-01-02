@@ -74,7 +74,43 @@ impl SearchSource for TorBoxSearchSource {
     }
 
     async fn search(&self, query: &SearchQuery) -> Result<Vec<RawCandidate>, CoreError> {
-        let torrents = self.client.list_torrents().await?;
+        let reg = crate::common::circuit_breaker::ProviderTelemetryRegistry::global();
+        if reg.is_provider_cooling("torbox") {
+            return Err(CoreError::unavailable(
+                "TorBox: temporarily cooling down after repeated errors",
+            ));
+        }
+        let started = std::time::Instant::now();
+        let torrents = match self.client.list_torrents().await {
+            Ok(val) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                reg.record_provider_outcome("torbox", ms, val.len().max(1), None, false, false);
+                val
+            }
+            Err(err) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let msg = err.message();
+                let status = if msg.contains("429") {
+                    Some(429)
+                } else if msg.contains("401") {
+                    Some(401)
+                } else if msg.contains("403") {
+                    Some(403)
+                } else {
+                    None
+                };
+                let is_to = msg.contains("timed out");
+                reg.record_provider_outcome(
+                    "torbox",
+                    ms,
+                    0,
+                    status,
+                    is_to,
+                    status.is_none() && !is_to,
+                );
+                return Err(err);
+            }
+        };
         let mut results = Vec::new();
         for torrent in torrents {
             if torrent.terminal_error().is_some() {
@@ -111,15 +147,13 @@ impl SearchSource for TorBoxSearchSource {
                         || (title_matches_query(query, name)
                             && files.iter().any(|f| f.season == Some(season)))
                 }
-                Target::Episode { season, episode } => {
-                    episode_candidate_valid(
-                        &query.media.title,
-                        name,
-                        season,
-                        episode,
-                        &query.aliases,
-                    )
-                }
+                Target::Episode { season, episode } => episode_candidate_valid(
+                    &query.media.title,
+                    name,
+                    season,
+                    episode,
+                    &query.aliases,
+                ),
             };
             if !matches {
                 continue;
@@ -129,11 +163,10 @@ impl SearchSource for TorBoxSearchSource {
             let size_bytes = (torrent.size > 0)
                 .then_some(torrent.size)
                 .or_else(|| (file_sum > 0).then_some(file_sum));
-            let cache_hint = (torrent.is_ready() || torrent.download_present).then(|| {
-                CacheState::Cached {
+            let cache_hint =
+                (torrent.is_ready() || torrent.download_present).then(|| CacheState::Cached {
                     provider: self.provider_id.clone(),
-                }
-            });
+                });
             let magnet = format!("magnet:?xt=urn:btih:{info_hash}");
             results.push(RawCandidate {
                 name: name.to_owned(),
@@ -227,13 +260,16 @@ mod tests {
                 }
             ]
         });
-        let router = Router::new().route(
-            "/torrents/mylist",
-            get(move || {
-                let body = payload.to_string();
-                async move { ([("content-type", "application/json")], Body::from(body)).into_response() }
-            }),
-        );
+        let router =
+            Router::new().route(
+                "/torrents/mylist",
+                get(move || {
+                    let body = payload.to_string();
+                    async move {
+                        ([("content-type", "application/json")], Body::from(body)).into_response()
+                    }
+                }),
+            );
         let base = serve(router).await;
         let client = Arc::new(TorBoxClient::with_base(&base, Secret::new("KEYTEST")).unwrap());
         let source = TorBoxSearchSource::new(
@@ -267,6 +303,9 @@ mod tests {
         assert_eq!(found[0].files[0].season, Some(1));
         assert_eq!(found[0].files[0].episodes, vec![1]);
         assert_eq!(found[0].files[1].episodes, vec![2]);
-        assert!(matches!(found[0].cache_hint, Some(CacheState::Cached { .. })));
+        assert!(matches!(
+            found[0].cache_hint,
+            Some(CacheState::Cached { .. })
+        ));
     }
 }

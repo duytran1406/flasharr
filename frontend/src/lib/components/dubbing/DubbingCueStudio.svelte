@@ -865,8 +865,8 @@
 
   .dcs-cue-row.is-selected {
     border-color: var(--cui-primary);
-    background: color-mix(in srgb, var(--cui-primary) 12%, var(--cui-surface-2));
-    box-shadow: inset 3px 0 0 var(--cui-primary);
+    background: color-mix(in srgb, var(--cui-primary) 14%, var(--cui-surface-2));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--cui-primary) 30%, transparent);
   }
 
   .dcs-cue-row-top {
@@ -1075,7 +1075,7 @@
 
   .dcs-source-box {
     padding: 8px 10px;
-    border-left: 2px solid var(--cui-line-strong);
+    border: 1px solid var(--cui-line);
     background: color-mix(in srgb, var(--cui-surface-2) 60%, transparent);
   }
 

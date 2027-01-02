@@ -332,6 +332,15 @@ pub struct DubbingTitlesQuery {
     pub media_type: Option<String>,
 }
 
+/// Query parameters for `GET /api/dubbing/titles/:scope_key/subtitles`.
+#[derive(Debug, Default, Deserialize)]
+pub struct DubbingTitleSubtitlesQuery {
+    #[serde(default)]
+    pub lang: Option<String>,
+    #[serde(default)]
+    pub origin: Option<String>,
+}
+
 /// Query parameters for `GET /api/dubbing/voices/:voice_id/sample.mp3`.
 #[derive(Debug, Default, Deserialize)]
 pub struct DubbingVoiceSampleQuery {

@@ -33,7 +33,7 @@ use super::{
 
 /// One add-on request gets this long, measured from the moment it holds a slot
 /// (spec rule 49; B-SRCH-16: slot waiting is not part of it).
-const ADDON_DEADLINE: Duration = Duration::from_secs(10);
+const ADDON_DEADLINE: Duration = Duration::from_secs(30);
 
 /// At most this many requests run at once per add-on, process-wide (spec rule 48).
 pub const PER_ADDON_CONCURRENCY: usize = 2;
@@ -131,11 +131,7 @@ impl StremioSource {
     /// The id to send to this add-on, or `None` when it cannot answer
     /// (B-SRCH-27: never send an IMDb id to a TMDB-only add-on).
     pub fn pick_id(&self, query: &SearchQuery) -> Option<String> {
-        if self.accepts_only_tmdb() {
-            query.media.ids.tmdb.map(|id| format!("tmdb:{id}"))
-        } else {
-            query.media.ids.imdb.clone()
-        }
+        self.pick_id_for(&query.media)
     }
 
     /// Maps streams from the add-on to raw candidates.
@@ -198,11 +194,27 @@ impl StremioSource {
                     }
                 }
                 if let Some(url) = stream.playback_url {
+                    let locator = if stream.is_hls || stream.is_dash {
+                        let ip_bound =
+                            !stream.proxy_headers.is_empty() || stream.is_hls || stream.is_dash;
+                        Locator::Stream {
+                            url,
+                            format: stream.stream_format,
+                            is_hls: stream.is_hls,
+                            is_dash: stream.is_dash,
+                            required_headers: stream.proxy_headers,
+                            ip_bound,
+                            source_id: Some(self.id().as_str().to_owned()),
+                            stream_label: Some(name.clone()),
+                        }
+                    } else {
+                        Locator::HostedFile { url }
+                    };
                     return Some(RawCandidate {
                         name,
                         file_name,
                         size_bytes,
-                        locator: Locator::HostedFile { url },
+                        locator,
                         info_hash: None,
                         seeders,
                         origin_label,
@@ -273,16 +285,29 @@ impl StremioSource {
             });
         }
 
-        stream.playback_url.map(|url| RawCandidate {
-            name,
-            file_name,
-            size_bytes,
-            locator: Locator::HostedFile { url },
-            info_hash: None,
-            seeders,
-            origin_label,
-            cache_hint: None,
-            files: Vec::new(),
+        stream.playback_url.map(|url| {
+            let ip_bound = !stream.proxy_headers.is_empty() || stream.is_hls || stream.is_dash;
+            let stream_label = Some(name.clone());
+            RawCandidate {
+                name,
+                file_name,
+                size_bytes,
+                locator: Locator::Stream {
+                    url,
+                    format: stream.stream_format,
+                    is_hls: stream.is_hls,
+                    is_dash: stream.is_dash,
+                    required_headers: stream.proxy_headers,
+                    ip_bound,
+                    source_id: Some(self.id().as_str().to_owned()),
+                    stream_label,
+                },
+                info_hash: None,
+                seeders,
+                origin_label,
+                cache_hint: None,
+                files: Vec::new(),
+            }
         })
     }
 
@@ -313,14 +338,30 @@ impl StremioSource {
         url: &reqwest::Url,
         id: &str,
     ) -> Vec<StreamCandidate> {
+        let reg = crate::common::circuit_breaker::ProviderTelemetryRegistry::global();
+        let key = format!("stremio:{}", self.addon_id);
+        if reg.is_provider_cooling(&key) {
+            debug!(addon = %self.addon_id, "stremio addon cooling down; skipping movie search");
+            return Vec::new();
+        }
         let _permit = self.acquire_slot().await;
+        let started = std::time::Instant::now();
         match tokio::time::timeout(ADDON_DEADLINE, client.movie(url, id)).await {
-            Ok(Ok(streams)) => streams,
+            Ok(Ok(streams)) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                reg.record_provider_outcome(&key, ms, streams.len(), None, false, false);
+                streams
+            }
             Ok(Err(error)) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let status = parse_stremio_status(error.message());
+                reg.record_provider_outcome(&key, ms, 0, status, false, status.is_none());
                 debug!(addon = %self.addon_id, %error, "stremio movie search failed");
                 Vec::new()
             }
             Err(_) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                reg.record_provider_outcome(&key, ms, 0, None, true, false);
                 warn!(addon = %self.addon_id, "stremio movie search timed out");
                 Vec::new()
             }
@@ -336,14 +377,30 @@ impl StremioSource {
         season: u32,
         episode: u32,
     ) -> Vec<StreamCandidate> {
+        let reg = crate::common::circuit_breaker::ProviderTelemetryRegistry::global();
+        let key = format!("stremio:{}", self.addon_id);
+        if reg.is_provider_cooling(&key) {
+            debug!(addon = %self.addon_id, "stremio addon cooling down; skipping episode search");
+            return Vec::new();
+        }
         let _permit = self.acquire_slot().await;
+        let started = std::time::Instant::now();
         match tokio::time::timeout(ADDON_DEADLINE, client.series(url, id, season, episode)).await {
-            Ok(Ok(streams)) => streams,
+            Ok(Ok(streams)) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                reg.record_provider_outcome(&key, ms, streams.len(), None, false, false);
+                streams
+            }
             Ok(Err(error)) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let status = parse_stremio_status(error.message());
+                reg.record_provider_outcome(&key, ms, 0, status, false, status.is_none());
                 debug!(addon = %self.addon_id, season, episode, %error, "stremio episode search failed");
                 Vec::new()
             }
             Err(_) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                reg.record_provider_outcome(&key, ms, 0, None, true, false);
                 warn!(addon = %self.addon_id, season, episode, "stremio episode search timed out");
                 Vec::new()
             }
@@ -426,10 +483,35 @@ impl StremioSource {
     /// The id to send, from a media reference rather than a query.
     fn pick_id_for(&self, media: &MediaRef) -> Option<String> {
         if self.accepts_only_tmdb() {
-            media.ids.tmdb.map(|id| format!("tmdb:{id}"))
-        } else {
-            media.ids.imdb.clone()
+            return media.ids.tmdb.map(|id| format!("tmdb:{id}"));
         }
+        if let Some(imdb) = media
+            .ids
+            .imdb
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            return Some(imdb.to_owned());
+        }
+        let prefixes = self.manifest.merged_id_prefixes();
+        let has_prefix = |needle: &str| {
+            prefixes.iter().any(|prefix| {
+                let lower = prefix.to_ascii_lowercase();
+                lower == needle || lower == format!("{needle}:")
+            })
+        };
+        if has_prefix("tmdb") {
+            if let Some(tmdb) = media.ids.tmdb {
+                return Some(format!("tmdb:{tmdb}"));
+            }
+        }
+        if has_prefix("tvdb") {
+            if let Some(tvdb) = media.ids.tvdb {
+                return Some(format!("tvdb:{tvdb}"));
+            }
+        }
+        None
     }
 
     fn install_url(&self) -> Result<reqwest::Url, CoreError> {
@@ -484,3 +566,12 @@ impl SearchSource for StremioSource {
 #[cfg(test)]
 #[path = "source_tests.rs"]
 mod tests;
+
+fn parse_stremio_status(msg: &str) -> Option<u16> {
+    let idx = msg.find("HTTP ")?;
+    let digits: String = msg[idx + 5..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse::<u16>().ok()
+}

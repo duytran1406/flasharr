@@ -20,6 +20,7 @@ pub mod p0_features;
 pub mod plugins;
 pub mod searches;
 pub mod settings;
+pub mod sources;
 pub mod subtitles;
 pub mod system_doctor;
 pub mod system_logs;

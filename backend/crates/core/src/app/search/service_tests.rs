@@ -407,7 +407,10 @@ impl crate::ports::MetadataProvider for CountingMetadata {
         _media: &MediaRef,
     ) -> Result<crate::ports::MediaDetails, crate::domain::CoreError> {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(details_with_aliases(&["alias-one"]))
+        tokio::task::yield_now().await;
+        let mut details = details_with_aliases(&["alias-one"]);
+        details.media.ids.tmdb = Some(27205);
+        Ok(details)
     }
 
     async fn discover(
@@ -506,6 +509,13 @@ async fn start_or_resume_caches_per_target_and_respects_force_refresh() {
         panic!("expected Cached");
     };
     assert_eq!(cached.id, first.id);
+    let mut tvdb_only = s1.clone();
+    tvdb_only.media.ids.tmdb = None;
+    let StartOutcome::Cached(same) = service.start_or_resume(tvdb_only, false).await.unwrap()
+    else {
+        panic!("reload with only the managed TVDB ID should hit the same season");
+    };
+    assert_eq!(same.id, first.id);
     assert_eq!(source.calls.count(), 1);
 
     // Different episode target must not collide with the season cache entry.
@@ -563,4 +573,127 @@ async fn start_or_resume_ignores_expired_cached_session() {
         panic!("expected fresh Started after TTL expiry");
     };
     assert_ne!(second.id, first.id);
+}
+
+#[tokio::test]
+async fn reload_during_enrichment_and_after_completion_reuses_one_search() {
+    let source = Arc::new(FakeSearchSource::new(SourceId::new("a").unwrap()));
+    source.results.push(Ok(vec![raw_candidate()]));
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let service =
+        service_with(Arc::clone(&source)).with_metadata(vec![Arc::new(CountingMetadata {
+            calls: Arc::clone(&calls),
+        })]);
+    let mut request = SearchRequest {
+        media: SearchIntent::free_text("Inception".into()).media,
+        target: Target::Movie,
+        collection: None,
+    };
+    let (first, second) = tokio::join!(
+        biased;
+        service.start_or_resume(request.clone(), false),
+        service.start_or_resume(request.clone(), false),
+    );
+    let StartOutcome::Started {
+        session, fanout, ..
+    } = first.unwrap()
+    else {
+        panic!("expected a fresh search");
+    };
+    let StartOutcome::Resumed(resumed) = second.unwrap() else {
+        panic!("concurrent reload launched another search");
+    };
+    assert_eq!(resumed.id, session.id);
+    assert_eq!(session.intent.media.ids.tmdb, Some(27205));
+    fanout.run().await;
+    request.media.title = "  INCEPTION   ".into();
+    let mut enriched = request.clone();
+    enriched.media = session.intent.media.clone();
+    for query in [request.clone(), enriched] {
+        let StartOutcome::Cached(hit) = service.start_or_resume(query, false).await.unwrap() else {
+            panic!("reload lost the cached result");
+        };
+        assert_eq!(hit.id, session.id);
+        assert_eq!(hit.group_count(), 1);
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(source.calls.count(), 1);
+    let StartOutcome::Started { evicted, .. } =
+        service.start_or_resume(request, true).await.unwrap()
+    else {
+        panic!("expected a forced search");
+    };
+    assert_eq!(evicted, std::slice::from_ref(&session.id));
+}
+
+#[tokio::test]
+async fn resolve_merges_multiple_metadata_providers_and_prefers_tvdb_season_count() {
+    let tvdb_details = crate::ports::MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: None,
+                tvdb: Some(332463),
+                imdb: None,
+            },
+            title: "Chi's Sweet Adventure".into(),
+            year: Some(2016),
+        },
+        aliases: vec!["Koneko no Chii".into()],
+        seasons: vec![crate::ports::SeasonInfo {
+            number: 3,
+            episode_count: 12,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let tmdb_details = crate::ports::MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(115785),
+                tvdb: None,
+                imdb: Some("tt6356032".into()),
+            },
+            title: "Chi's Sweet Adventure".into(),
+            year: Some(2016),
+        },
+        aliases: vec!["Chi's Sweet Adventure: Summer Vacation".into()],
+        seasons: vec![crate::ports::SeasonInfo {
+            number: 3,
+            episode_count: 99,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let fast_tvdb = Arc::new(SlowMetadata {
+        delay: Duration::from_millis(5),
+        fail: std::sync::atomic::AtomicBool::new(false),
+        details: tvdb_details,
+    });
+    let slower_tmdb = Arc::new(SlowMetadata {
+        delay: Duration::from_millis(40),
+        fail: std::sync::atomic::AtomicBool::new(false),
+        details: tmdb_details,
+    });
+    let service = SearchService::new(
+        Vec::new(),
+        Vec::new(),
+        Arc::new(EventBus::new(64, 64)),
+        Arc::new(SequentialIds::new("s-")),
+    )
+    .with_metadata(vec![
+        fast_tvdb as Arc<dyn crate::ports::MetadataProvider>,
+        slower_tmdb as Arc<dyn crate::ports::MetadataProvider>,
+    ])
+    .with_enrich_bound(Duration::from_millis(500));
+
+    let intent = service.resolve(&series_request(3, None)).await;
+    assert_eq!(intent.media.ids.imdb.as_deref(), Some("tt6356032"));
+    assert_eq!(intent.season_episodes, Some(12));
+    assert!(intent.aliases.iter().any(|a| a == "Koneko no Chii"));
+    assert!(intent
+        .aliases
+        .iter()
+        .any(|a| a == "Chi's Sweet Adventure: Summer Vacation"));
 }

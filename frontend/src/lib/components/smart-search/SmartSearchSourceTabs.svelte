@@ -4,7 +4,7 @@
   import { Link2, Sparkles, Zap } from 'lucide-svelte';
   import { Button, PrimaryButton } from '@media-set/core-ui';
   import {
-    availableSourceTabs,
+    sourceTabs,
     collectResultFiles,
     resultSource,
     type SmartSearchAddonDiagnosticLike,
@@ -18,7 +18,7 @@
   } from '$lib/components/debrid/debridStreamParser';
 
   interface Props {
-    children: Snippet;
+    children: Snippet<[Snippet]>;
     onManualAdd?: () => void;
     onSmartGrab?: () => void;
     onClearCache?: () => void;
@@ -56,7 +56,6 @@
     let instantCount = 0;
     let cloudCount = 0;
     const badgeCounts: Record<string, number> = {};
-    const providers: string[] = [];
 
     for (const file of allFiles) {
       const parsed = parseDebridStreamMeta(
@@ -78,8 +77,6 @@
         parsed.debridProvider ??
         (isInstant && resultSource(file) === 'debrid' ? 'TorBox' : null);
 
-      if (provider && !providers.includes(provider)) providers.push(provider);
-
       const badge =
         file.debrid_badge ??
         formatDebridBadgeCode(provider, isInstant ? 'instant' : isCloud ? 'download' : 'unknown');
@@ -93,28 +90,14 @@
       }
     }
 
-    const hasMultiDebrid = providers.length > 1 || providers.some((p) => p !== 'TorBox');
-
     return {
       instantCount,
       cloudCount,
-      hasMultiDebrid,
       badges: Object.entries(badgeCounts),
     };
   });
 
-  const tabs = $derived(
-    availableSourceTabs({ sources: counts }).map(([key, label]): [SourceFilter, string] => {
-      if (key === 'debrid') {
-        return [key, debridTelemetry.hasMultiDebrid ? 'Debrid' : 'TorBox'];
-      }
-      return [key, label];
-    }),
-  );
-
-  const normalizedActive = $derived(
-    active === 'best' || !tabs.some(([key]) => key === active) ? 'all' : active,
-  );
+  const normalizedActive = $derived(active === 'best' ? 'all' : active);
 
   /** Per-provider health lines shown under "Source health". */
   const diagnostics = $derived(
@@ -194,13 +177,13 @@
   );
 </script>
 
-<div class="source-bar">
+{#snippet sourceFilters()}
   <div
     class="source-filters"
     role="group"
     aria-label="Filter releases across entire search by source"
   >
-    {#each tabs as [key, label] (key)}
+    {#each sourceTabs as [key, label] (key)}
       <button
         type="button"
         aria-controls={uid}
@@ -214,6 +197,9 @@
       </button>
     {/each}
   </div>
+{/snippet}
+
+{#if onManualAdd || onSmartGrab}
   <div class="source-actions">
     {#if onManualAdd}
       <Button variant="ghost" size="sm" onclick={onManualAdd}>
@@ -226,7 +212,7 @@
       </PrimaryButton>
     {/if}
   </div>
-</div>
+{/if}
 
 <div class="status-meta-row">
   <p class="count-scope">
@@ -277,11 +263,10 @@
 </div>
 
 <div id={uid}>
-  {@render children()}
+  {@render children(sourceFilters)}
 </div>
 
 <style>
-  .source-bar,
   .source-actions,
   .source-filters,
   .source-filters button {
@@ -289,18 +274,11 @@
     align-items: center;
     gap: var(--cui-space-xs);
   }
-  .source-bar {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--cui-space-sm);
-    padding-bottom: var(--cui-space-sm);
-    border-bottom: 1px solid var(--cui-line);
-  }
   .source-filters {
     --sf-edge: var(--cui-control-border);
     min-width: 0;
     max-width: 100%;
-    overflow-x: auto;
+    flex-wrap: wrap;
     padding: 3px;
     border: 1px solid var(--sf-edge);
     border-radius: 0;
@@ -316,7 +294,7 @@
     flex-shrink: 0;
     justify-content: center;
     min-height: 32px;
-    padding: 0 12px;
+    padding: 0 8px;
     border: 0;
     border-radius: 0;
     clip-path: var(--cui-chamfer-xs);
@@ -355,7 +333,7 @@
   }
   .source-actions {
     flex-wrap: wrap;
-    margin-inline-start: auto;
+    justify-content: flex-end;
   }
   .status-meta-row {
     display: flex;

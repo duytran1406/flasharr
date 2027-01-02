@@ -23,7 +23,6 @@ import type { EventItem } from '$lib/api/generated/EventItem';
 import type { FileDto } from '$lib/api/generated/FileDto';
 import type { FileResolutionDecisionDto } from '$lib/api/generated/FileResolutionDecisionDto';
 import type { MediaKindDto } from '$lib/api/generated/MediaKindDto';
-import type { MediaRefDto } from '$lib/api/generated/MediaRefDto';
 import type { TargetDto } from '$lib/api/generated/TargetDto';
 import type { TorrentActionResponseDto } from '$lib/api/generated/TorrentActionResponseDto';
 import type { TorrentInspectDto } from '$lib/api/generated/TorrentInspectDto';
@@ -251,6 +250,7 @@ export interface AddDownloadRequest {
   url?: string;
   torrent_base64?: string;
   torrent_filename?: string;
+  selected_files?: string[];
   download_ref?: string;
   filename?: string;
   category?: string;
@@ -674,7 +674,7 @@ export function groupRows(tasks: DownloadTask[]): {
     let totalSize = 0;
     let downloadedSize = 0;
     let totalSpeed = 0;
-    let earliestCreated = items[0]?.created_at || new Date().toISOString();
+    let latestCreated = items[0]?.created_at || new Date().toISOString();
 
     for (const item of items) {
       const state = item.state;
@@ -700,7 +700,7 @@ export function groupRows(tasks: DownloadTask[]): {
       ) {
         totalSpeed += item.speed ?? 0;
       }
-      if (item.created_at < earliestCreated) earliestCreated = item.created_at;
+      if (item.created_at > latestCreated) latestCreated = item.created_at;
     }
 
     const progress = totalSize > 0 ? (downloadedSize / totalSize) * 100 : 0;
@@ -730,7 +730,7 @@ export function groupRows(tasks: DownloadTask[]): {
       downloaded_size: downloadedSize,
       progress: Math.min(100, progress),
       speed: totalSpeed,
-      created_at: earliestCreated,
+      created_at: latestCreated,
       source,
       state,
     });
@@ -795,7 +795,7 @@ class DownloadStore {
   });
   pagination = $state<PaginationState>({
     page: 1,
-    limit: 9,
+    limit: 12,
     total: 0,
     totalPages: 0,
     sortBy: 'added',
@@ -945,9 +945,9 @@ class DownloadStore {
         total_speed += task.speed ?? 0;
       } else if (state === 'QUEUED' || state === 'WAITING') queued++;
       else if (state === 'COMPLETED') completed++;
-      else if (state === 'FAILED') failed++;
       else if (state === 'PAUSED') paused++;
       else if (state === 'CANCELLED') cancelled++;
+      if (state === 'FAILED' || task.files?.some((file) => file.tracking?.state === 'failed')) failed++;
     }
 
     this.stats = {
@@ -992,6 +992,7 @@ class DownloadStore {
       else if (group.activeCount > 0) state = 'DOWNLOADING';
       else if (group.pausedCount > 0 && group.completedCount < group.totalItems) state = 'PAUSED';
       else if (group.queuedCount > 0) state = 'QUEUED';
+      else if (group.cancelledCount && !group.completedCount) state = 'CANCELLED';
 
       batchesMap.set(group.batchId, {
         batch_id: group.batchId,
@@ -1165,17 +1166,8 @@ class DownloadStore {
     options: AddDownloadOptions = {},
   ): Promise<ApiResponse<AddDownloadResponse>> {
     try {
-      const body: {
-        url: string;
-        torrent_base64?: string;
-        torrent_filename?: string;
-        batch_id?: string;
-        batch_name?: string;
-        media?: MediaRefDto;
-        target?: TargetDto;
-      } = {
-        url: request.url || '',
-      };
+      const body: Partial<CreateAcquisitionRequest> & { url: string } = { url: request.url || '' };
+      if (request.selected_files?.length) body.selected_files = request.selected_files;
       if (request.torrent_base64) body.torrent_base64 = request.torrent_base64;
       if (request.torrent_filename) body.torrent_filename = request.torrent_filename;
       if (request.batch_id) body.batch_id = request.batch_id;
@@ -1215,8 +1207,7 @@ class DownloadStore {
         }
       }
 
-      const payload: Partial<CreateAcquisitionRequest> & { url: string } = body;
-      const created = await post<AcquisitionDto>('/api/acquisitions', payload);
+      const created = await post<AcquisitionDto>('/api/acquisitions', body);
       const task = this.clearErrorIfActive(acquisitionToTask(created));
 
       const nextAll = new Map(this.allTasks);
@@ -1532,10 +1523,9 @@ class DownloadStore {
           .map((id) => this.allTasks.get(id))
           .filter((t): t is DownloadTask => t !== undefined)
       : this.resolveBatchTasks(batchId);
-    const retryableIds = tasks
+    const ids = tasks
       .filter((t) => t.state === 'FAILED' || t.state === 'CANCELLED')
       .map((t) => t.id);
-    const ids = retryableIds.length > 0 ? retryableIds : tasks.map((t) => t.id);
     if (ids.length === 0) return { success: false, error: 'No retryable tasks in batch' };
     const res = await this.runBulkTaskAction('retry', ids);
     if (res.success) {
@@ -1703,6 +1693,8 @@ class DownloadStore {
             existing.filename?.trim() ?? '',
           );
           if (
+            // The WebSocket delta omits the job error. Fetch it on the transition only.
+            (event.state === 'failed' && existing.state !== 'FAILED') ||
             (existing.step_index != null && event.step_index !== existing.step_index) ||
             filesAppeared ||
             (isPlaceholderTitle && (event.files?.length ?? 0) > 0)

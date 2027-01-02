@@ -221,3 +221,53 @@ fn with_details_merges_missing_external_ids_year_and_original_title() {
         ]
     );
 }
+
+#[test]
+fn zero_episode_count_from_tvdb_does_not_overwrite_positive_tmdb_count() {
+    let tmdb = crate::ports::MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(115785),
+                tvdb: None,
+                imdb: Some("tt6356032".into()),
+            },
+            title: "Chi's Sweet Adventure".into(),
+            year: Some(2016),
+        },
+        seasons: vec![crate::ports::SeasonInfo {
+            number: 3,
+            episode_count: 12,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let tvdb_zero = crate::ports::MediaDetails {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: None,
+                tvdb: Some(332463),
+                imdb: Some("tt6356032".into()),
+            },
+            title: "Chi's Sweet Adventure".into(),
+            year: Some(2016),
+        },
+        seasons: vec![crate::ports::SeasonInfo {
+            number: 3,
+            episode_count: 0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let tmdb_first = SearchIntent::from_media(series_ref(), Target::Season { season: 3 }, Vec::new())
+        .with_details(&tmdb)
+        .with_details(&tvdb_zero);
+    assert_eq!(tmdb_first.season_episodes, Some(12));
+
+    let tvdb_first = SearchIntent::from_media(series_ref(), Target::Season { season: 3 }, Vec::new())
+        .with_details(&tvdb_zero)
+        .with_details(&tmdb);
+    assert_eq!(tvdb_first.season_episodes, Some(12));
+}

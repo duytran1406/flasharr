@@ -33,7 +33,9 @@ use std::sync::Arc;
 use crate::{
     app::events::EventBus,
     domain::{
-        acquisition::{transition, Acquisition, AcquisitionEvent, AcquisitionState},
+        acquisition::{
+            transition, Acquisition, AcquisitionEvent, AcquisitionFileState, AcquisitionState,
+        },
         event::{DomainEvent, Topic},
         ids::AcquisitionId,
         plan::StepStatus,
@@ -331,9 +333,26 @@ impl ImportService {
             },
             None => StepStatus::Done,
         };
+        // Batch imports confirm only the paths submitted to the manager.
+        if imported {
+            for file in &mut next.files {
+                if let Some(t) = &mut file.tracking {
+                    if t.selected && t.ready && t.state == AcquisitionFileState::Downloaded {
+                        t.state = if file.placed_path.is_some() {
+                            AcquisitionFileState::Imported
+                        } else {
+                            AcquisitionFileState::Skipped
+                        };
+                    }
+                }
+            }
+        }
         next.error = rejection.map(CoreError::permanent);
         match self.repo.save_if_state(&next, acq.state).await? {
             SaveOutcome::Saved => {
+                if let Some(error) = &next.error {
+                    tracing::error!(acquisition = %id, %error, "library import failed");
+                }
                 self.publish(&next);
                 Ok(to)
             }

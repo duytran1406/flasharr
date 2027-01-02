@@ -82,13 +82,15 @@
   });
 
   const activeModeMeta = $derived(
-    authConfig ? AUTH_MODE_META[authConfig.auth_mode] : AUTH_MODE_META.builtin,
+    (authConfig && AUTH_MODE_META[authConfig.auth_mode]) ?? AUTH_MODE_META.builtin,
   );
 
   const proxyFailClosed = $derived(
     authConfig !== null &&
       authConfig.auth_mode !== 'builtin' &&
-      (!authConfig.trusted_proxy_enabled || authConfig.trusted_proxies.length === 0),
+      (!authConfig.trusted_proxy_enabled ||
+        !Array.isArray(authConfig.trusted_proxies) ||
+        authConfig.trusted_proxies.length === 0),
   );
 
   const localPasswordAllowed = $derived(authConfig === null || authConfig.local_auth_enabled);
@@ -143,13 +145,16 @@
   let resetError = $state('');
   let deletingUserId = $state<number | null>(null);
 
-  const viewerUsers = $derived(allUsers.filter((u) => u.role === 'viewer'));
+  const viewerUsers = $derived(
+    (Array.isArray(allUsers) ? allUsers : []).filter((u) => u && u.role === 'viewer'),
+  );
 
   async function loadViewerUsers() {
     loadingUsers = true;
     usersError = '';
     try {
-      allUsers = await authStore.listUsers();
+      const next = await authStore.listUsers();
+      allUsers = Array.isArray(next) ? next : [];
     } catch (error) {
       usersError =
         error instanceof ApiError
@@ -903,8 +908,8 @@
     justify-content: space-between;
     min-width: 0;
     border: 1px solid var(--cui-line);
-    clip-path: var(--cui-chamfer-sm);
-    background: color-mix(in srgb, var(--cui-surface-2) 84%, transparent);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-2);
   }
 
   .tile-head {
@@ -933,8 +938,7 @@
   .head-lead h3 {
     margin: 0;
     font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: -0.01em;
     color: var(--cui-text-primary);
   }
 

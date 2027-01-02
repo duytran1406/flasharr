@@ -79,6 +79,7 @@ impl SourceTier {
                 }
             }
             Locator::DebridItem { .. } => Self::CachedDebrid,
+            Locator::Stream { .. } => Self::DirectHttp,
             Locator::Torrent { .. } => {
                 if matches!(candidate.cache, CacheState::Cached { .. }) {
                     Self::CachedDebrid

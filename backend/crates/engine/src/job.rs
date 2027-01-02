@@ -65,9 +65,11 @@ impl FileTarget {
         if !self.link().reusable {
             return Ok(None);
         }
-        let probe = crate::segment::probe::probe(
+        let current_link = self.link();
+        let probe = crate::segment::probe::probe_with_headers(
             ctx.http,
-            self.link().url.expose(),
+            current_link.url.expose(),
+            &current_link.headers,
             ctx.idle_timeout,
             ctx.cancel,
         )
@@ -280,6 +282,8 @@ mod tests {
                 expires_at: None,
                 reusable: false,
                 checksum: None,
+                headers: Vec::new(),
+                stream_kind: flasharr_core::ports::DirectLinkKind::File,
             })
             .collect();
         ClientJob {

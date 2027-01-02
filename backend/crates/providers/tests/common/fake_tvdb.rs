@@ -22,7 +22,7 @@ pub async fn start() -> String {
     let app = Router::new()
         .route("/login", post(login))
         .route("/series/:id/extended", get(series))
-        .route("/series/:id/episodes/:season", get(episodes))
+        .route("/series/:id/episodes/default", get(episodes))
         .route("/search", get(search));
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
@@ -50,7 +50,12 @@ async fn series(Path(id): Path<u64>) -> impl IntoResponse {
     }
 }
 
-async fn episodes(Path((id, season)): Path<(u64, u32)>) -> impl IntoResponse {
+async fn episodes(Path(id): Path<u64>, Query(params): Query<Value>) -> impl IntoResponse {
+    let season = params["season"]
+        .as_str()
+        .and_then(|s| s.parse::<u32>().ok())
+        .or_else(|| params["season"].as_u64().and_then(|n| u32::try_from(n).ok()))
+        .unwrap_or(0);
     if id == 121361 && season == 1 {
         (StatusCode::OK, EPISODES_S1).into_response()
     } else if id == 121361 {

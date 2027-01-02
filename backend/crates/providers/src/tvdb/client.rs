@@ -145,12 +145,13 @@ impl TvdbClient {
             .ok_or_else(|| CoreError::not_found(format!("{PROVIDER} has no such series")))
     }
 
-    /// `GET /series/{id}/episodes/{season}` as one page.
+    /// `GET /series/{id}/episodes/default?season={season}` as one page.
     pub async fn episodes(&self, id: u64, season: u32) -> Result<EpisodePage, CoreError> {
+        let season_str = season.to_string();
         let paged: Paged<EpisodePage> = self
             .get(
-                &format!("/series/{id}/episodes/{season}"),
-                &[],
+                &format!("/series/{id}/episodes/default"),
+                &[("season", season_str.as_str())],
                 CacheKind::Episodes,
             )
             .await?;

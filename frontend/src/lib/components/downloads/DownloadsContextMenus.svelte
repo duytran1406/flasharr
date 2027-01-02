@@ -20,7 +20,7 @@
   } from 'lucide-svelte';
   import { tick } from 'svelte';
   import type { DownloadTask } from '$lib/stores/downloads.svelte';
-  import type { BatchSubItem } from './batchHierarchy';
+  import { failedTaskErrors, type BatchSubItem } from './batchHierarchy';
   import {
     computeContextMenuPlacement,
     copySourceLabel,
@@ -96,6 +96,7 @@
       ? contextSubItem
       : null,
   );
+  let errorMessage = $derived(activeSubItem?.task.error_message?.trim() || contextTask?.error_message);
   let isPackFile = $derived(Boolean(activeSubItem?.isPackFile));
   let isNativeTorrent = $derived(
     Boolean(contextTask && isTorrentTask(contextTask) && !isDebridTask(contextTask)),
@@ -246,7 +247,7 @@
           role="menuitem"
           class="context-item"
           onclick={() => onAction('retry', contextMenuId)}
-          ><RefreshCw size={16} aria-hidden="true" />Retry Download</button
+          ><RefreshCw size={16} aria-hidden="true" />{isPackFile ? 'Retry Pack' : 'Retry Download'}</button
         >
       {/if}
       {#if !readOnly && (contextTask.state === 'COMPLETED' || contextTask.state === 'FAILED' || contextTask.state === 'PAUSED' || contextTask.state === 'CANCELLED')}
@@ -320,11 +321,11 @@
           onHide();
         }}><Copy size={16} aria-hidden="true" /> {copySourceLabel(contextTask)}</button
       >
-      {#if contextTask.error_message}
+      {#if errorMessage}
         <button
           role="menuitem"
           class="context-item"
-          onclick={() => onCopyError(contextTask.error_message ?? '')}
+          onclick={() => onCopyError(errorMessage ?? '')}
           ><Bug size={16} aria-hidden="true" />Copy Error Message</button
         >
       {/if}
@@ -343,6 +344,12 @@
 
 {#if batchContextMenu}
   {@const batchMediaTarget = resolveBatchMediaInfoPath(batchContextMenu)}
+  {@const errors = failedTaskErrors(batchContextMenu.downloads)}
+  {@const actionTaskIds = batchContextMenu.actionTaskIds}
+  {@const actionCount = actionTaskIds?.length ?? batchContextMenu.totalItems}
+  {@const retryCount = actionTaskIds
+    ? batchContextMenu.downloads.filter((task) => actionTaskIds.includes(task.id) && task.state === 'FAILED').length
+    : batchContextMenu.downloads.filter((task) => task.state === 'FAILED').length}
   {#key `${batchContextMenu.batchId}:${batchContextMenuPos.x}:${batchContextMenuPos.y}`}
     <div
       class="context-menu cui-menu"
@@ -357,7 +364,7 @@
       onkeydown={(e) => e.stopPropagation()}
     >
       <div class="context-header">{truncate(batchContextMenu.batchName)}</div>
-      {#if !readOnly}
+      {#if !readOnly && actionCount > 0}
         <button
           role="menuitem"
           class="context-item"
@@ -370,14 +377,23 @@
           onclick={() => onBatchAction('pause', batchContextMenu)}
           ><Pause size={16} aria-hidden="true" />Pause All</button
         >
-        {#if batchContextMenu.failedCount > 0}
+        {#if retryCount > 0}
           <button
             role="menuitem"
             class="context-item"
             onclick={() => onBatchAction('retry', batchContextMenu)}
-            ><RefreshCw size={16} aria-hidden="true" />Retry Failed ({batchContextMenu.failedCount})</button
+            ><RefreshCw size={16} aria-hidden="true" />Retry Failed ({retryCount})</button
           >
         {/if}
+      {/if}
+      {#if errors.length}
+        <button
+          type="button"
+          role="menuitem"
+          class="context-item"
+          onclick={() => onCopyError(errors.join('\n'))}
+          ><Bug size={16} aria-hidden="true" />Copy Error Message</button
+        >
       {/if}
       {#if batchMediaTarget && onOpenBatchInfo}
         <button
@@ -401,7 +417,7 @@
           ><ScrollText size={16} aria-hidden="true" />View Transfer Plan</button
         >
       {/if}
-      {#if !readOnly}
+      {#if !readOnly && actionCount > 0}
         <button
           role="menuitem"
           class="context-item"
@@ -414,7 +430,7 @@
           role="menuitem"
           class="context-item danger"
           onclick={() => onBatchAction('delete', batchContextMenu)}
-          ><Trash2 size={16} aria-hidden="true" />Delete ({batchContextMenu.totalItems})</button
+          ><Trash2 size={16} aria-hidden="true" />Delete ({actionCount})</button
         >
       {/if}
     </div>

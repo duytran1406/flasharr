@@ -11,6 +11,16 @@ use crate::domain::{
     CoreError,
 };
 
+/// How the download engine fetches a [`DirectLink`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DirectLinkKind {
+    /// A single HTTP file (segmented or single-stream).
+    #[default]
+    File,
+    /// An HLS (`.m3u8`) VOD playlist downloaded as parallel segments and remuxed to MKV.
+    Hls,
+}
+
 /// A link the engine can download with plain HTTP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectLink {
@@ -29,6 +39,11 @@ pub struct DirectLink {
     /// it says the algorithm (`sha256:<hex>`; `None` when it does not).
     /// The engine checks it before finalizing and re-downloads on mismatch.
     pub checksum: Option<String>,
+    /// Optional upstream HTTP headers required by the stream CDN
+    /// (`Referer`, `Origin`, `User-Agent`, `Cookie`).
+    pub headers: Vec<crate::domain::locator::StreamHeader>,
+    /// How the engine fetches this link: single-file HTTP or HLS playlist + remux.
+    pub stream_kind: DirectLinkKind,
 }
 
 /// The result of asking a resolver for links.
@@ -74,6 +89,21 @@ pub trait LinkResolver: Send + Sync {
         _selected_files: &[String],
     ) -> Result<ResolveOutcome, CoreError> {
         self.resolve_for_target(locator, target).await
+    }
+
+    /// Resolves the locator with optional acquisition media/title context
+    /// (used by `StreamResolver` to name output files deterministically and
+    /// re-materialize expired stream URLs from the originating search source).
+    async fn resolve_with_context(
+        &self,
+        locator: &Locator,
+        _media: Option<&crate::domain::media::MediaRef>,
+        target: Option<&crate::domain::media::Target>,
+        _title: Option<&str>,
+        selected_files: &[String],
+    ) -> Result<ResolveOutcome, CoreError> {
+        self.resolve_for_selection(locator, target, selected_files)
+            .await
     }
 
     /// A fresh link for one that expired or was refused.

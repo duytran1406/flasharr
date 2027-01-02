@@ -1240,7 +1240,7 @@
     }
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .setup-viewport {
       padding: var(--cui-space-md);
     }

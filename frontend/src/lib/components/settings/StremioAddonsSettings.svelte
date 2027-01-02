@@ -575,18 +575,19 @@
         <Button
           class="primary-add"
           type="submit"
+          variant="secondary"
           size="sm"
-          accent="var(--addon-accent)"
           title="Add Stremio addon"
           aria-label="Add Stremio addon"
           disabled={busy}
         >
-          <Plus size={18} aria-hidden="true" />
+          <Plus size={15} aria-hidden="true" />
+          <span>Add Stremio addon</span>
         </Button>
       </form>
       <div class="quick-add">
         {#if availableQuickPresets.length > 0}
-          <span>Quick add</span>
+          <span>Quick presets</span>
           {#each availableQuickPresets as preset (preset.name)}
             <button
               type="button"
@@ -594,20 +595,11 @@
               title={`${preset.name} — ${preset.tagline}`}
               onclick={() => handleQuickPreset(preset)}
             >
-              <Puzzle size={14} aria-hidden="true" />
+              <Puzzle size={13} aria-hidden="true" />
               <span>{preset.name}</span>
             </button>
           {/each}
         {/if}
-        <button
-          type="button"
-          class="quick-modal-trigger"
-          disabled={busy}
-          onclick={() => openAddModal()}
-        >
-          <Plus size={14} aria-hidden="true" />
-          <span>Add Stremio addon</span>
-        </button>
       </div>
     </div>
 
@@ -620,7 +612,7 @@
     {/if}
 
     <div class="list-header">
-      <h3>YOUR ADDONS</h3>
+      <h3>Installed addons</h3>
       <div class="list-header-right">
         <span
           >{addons.length} installed · {addons.filter((addon) => addon.enabled).length} enabled</span

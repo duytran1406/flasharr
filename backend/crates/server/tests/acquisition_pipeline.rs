@@ -158,6 +158,8 @@ impl Process {
                 expires_at: None,
                 reusable: false,
                 checksum: None,
+                headers: Vec::new(),
+                stream_kind: flasharr_core::ports::DirectLinkKind::File,
             }])));
         let for_engine = Arc::clone(&resolver);
         let lookup: ResolverLookup =

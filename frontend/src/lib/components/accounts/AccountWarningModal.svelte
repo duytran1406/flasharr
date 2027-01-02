@@ -15,9 +15,7 @@
   import { resolve } from '$app/paths';
   import { accountStore } from '$lib/stores/account.svelte';
   import { toasts } from '$lib/stores/toasts';
-  import { Badge } from '@media-set/core-ui';
-  import { Modal } from '@media-set/core-ui';
-  import { Button } from '@media-set/core-ui';
+  import { Badge, Button, Modal } from '@media-set/core-ui';
 
   let { onDismiss = () => {} }: { onDismiss?: () => void } = $props();
 
@@ -38,13 +36,13 @@
     try {
       const result = await accountStore.replace(newEmail.trim(), newPassword.trim());
       if (result.success) {
-        toasts.success(result.message || 'Account replaced');
+        toasts.info(result.message || 'Fshare settings saved.');
         newEmail = '';
         newPassword = '';
         showSwitchForm = false;
         onDismiss();
       } else {
-        toasts.error(result.message || 'Failed to replace account - check credentials');
+        toasts.error(result.message || 'Could not save Fshare settings.');
       }
     } catch {
       toasts.error('Something went wrong while switching account');
@@ -71,8 +69,8 @@
       <span class="account-icon" aria-hidden="true"><TriangleAlert size="1em" /></span>
     </div>
     <div class="header-text">
-      <h2>Account no longer VIP</h2>
-      <p>Downloads are paused until a valid VIP account is connected</p>
+      <h2>Fshare VIP not confirmed</h2>
+      <p>{account?.last_check?.message ?? 'No active VIP plan has been verified.'}</p>
     </div>
     <button class="close-btn" onclick={dismiss} aria-label="Dismiss">
       <span class="account-icon" aria-hidden="true"><X size="1em" /></span>
@@ -84,7 +82,7 @@
     <span class="acc-icon" aria-hidden="true"><CircleUserRound size="1em" /></span>
     <div class="acc-info">
       <span class="acc-email">{account?.email ?? 'Unknown'}</span>
-      <Badge text="{account?.rank ?? 'FREE'} - No download access" variant="danger" size="sm" />
+      <Badge text={account?.rank || 'UNVERIFIED'} variant="danger" size="sm" />
     </div>
     <a href={resolve('/settings')} class="manage-link" onclick={dismiss}>
       <span class="account-icon" aria-hidden="true"><ExternalLink size="1em" /></span>
@@ -95,16 +93,13 @@
   <!-- What this means -->
   <ul class="what-list">
     <li>
-      <span class="account-icon" aria-hidden="true"><Download size="1em" /></span>New downloads
-      cannot be resolved
+      <span class="account-icon" aria-hidden="true"><Download size="1em" /></span>Fshare downloads may be slow or refused
     </li>
     <li>
-      <span class="account-icon" aria-hidden="true"><Lock size="1em" /></span>Fshare VIP
-      subscription required for access
+      <span class="account-icon" aria-hidden="true"><Lock size="1em" /></span>Plan and expiry appear after verification
     </li>
     <li>
-      <span class="account-icon" aria-hidden="true"><ArrowLeftRight size="1em" /></span>Switch to a
-      VIP account to resume
+      <span class="account-icon" aria-hidden="true"><ArrowLeftRight size="1em" /></span>Verify the account in Settings
     </li>
   </ul>
 

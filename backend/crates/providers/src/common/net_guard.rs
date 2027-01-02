@@ -358,3 +358,152 @@ async fn read_body(
     }
     Ok(Fetched { bytes, url })
 }
+
+/// Policy controlling which hosts [`AntiRebindResolver`] permits after DNS lookup.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum DnsGuardPolicy {
+    /// Reject every internal hostname and any DNS result containing a disallowed IP.
+    #[default]
+    StrictPublic,
+    /// Permit exact lowercase hostnames/IP literals in the list (e.g. homelab LAN
+    /// services like Dubarr, Jellyfin, qBittorrent, Prowlarr) while enforcing
+    /// [`Self::StrictPublic`] for every other host.
+    AllowOrigins(Vec<String>),
+}
+
+impl DnsGuardPolicy {
+    /// Creates an allowlist policy from hostnames or IP strings, normalizing to lowercase.
+    pub fn allow_hosts(hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let normalized = hosts
+            .into_iter()
+            .map(|h| normalize_host(&h.into()))
+            .filter(|h| !h.is_empty())
+            .collect();
+        Self::AllowOrigins(normalized)
+    }
+
+    /// True when `raw_host` is explicitly allowlisted.
+    pub fn is_allowlisted(&self, raw_host: &str) -> bool {
+        let host = normalize_host(raw_host);
+        match self {
+            Self::StrictPublic => false,
+            Self::AllowOrigins(list) => list.iter().any(|allowed| allowed == &host),
+        }
+    }
+}
+
+fn normalize_host(raw_host: &str) -> String {
+    raw_host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+/// True for internal/metadata hostnames that must never be contacted on public paths.
+pub fn is_blocked_hostname(raw_host: &str) -> bool {
+    let h = normalize_host(raw_host);
+    h.is_empty()
+        || h == "localhost"
+        || h.ends_with(".localhost")
+        || h.ends_with(".local")
+        || h.ends_with(".internal")
+        || h == "metadata"
+        || h == "metadata.google.internal"
+}
+
+/// Custom `reqwest::dns::Resolve` preventing SSRF and DNS rebinding right before TCP connect.
+#[derive(Debug, Clone)]
+pub struct AntiRebindResolver {
+    policy: DnsGuardPolicy,
+}
+
+impl Default for AntiRebindResolver {
+    fn default() -> Self {
+        Self::new(DnsGuardPolicy::StrictPublic)
+    }
+}
+
+impl AntiRebindResolver {
+    /// Creates a resolver enforcing `policy`.
+    pub fn new(policy: DnsGuardPolicy) -> Self {
+        Self { policy }
+    }
+
+    /// Validates a literal IP against the resolver policy.
+    pub fn check_host_ip(&self, host: &str, ip: IpAddr) -> Result<(), std::io::Error> {
+        if self.policy.is_allowlisted(host) {
+            return Ok(());
+        }
+        if is_disallowed_ip(ip) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("SSRF/rebind blocked non-global IP for {host}"),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl reqwest::dns::Resolve for AntiRebindResolver {
+    fn resolve(&self, name: hyper::client::connect::dns::Name) -> reqwest::dns::Resolving {
+        let host = normalize_host(name.as_str());
+        let policy = self.policy.clone();
+
+        Box::pin(async move {
+            let allowlisted = policy.is_allowlisted(&host);
+            if !allowlisted && is_blocked_hostname(&host) {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("SSRF blocked internal hostname: {host}"),
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
+            }
+
+            if let Ok(ip) = host.parse::<IpAddr>() {
+                if !allowlisted && is_disallowed_ip(ip) {
+                    return Err(Box::new(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!("SSRF blocked non-global IP: {ip}"),
+                    ))
+                        as Box<dyn std::error::Error + Send + Sync>);
+                }
+                let addrs: reqwest::dns::Addrs = Box::new(std::iter::once(SocketAddr::new(ip, 0)));
+                return Ok(addrs);
+            }
+
+            let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0u16))
+                .await
+                .map_err(|err| {
+                    Box::new(std::io::Error::other(format!(
+                        "DNS resolution failed for {host}: {err}"
+                    ))) as Box<dyn std::error::Error + Send + Sync>
+                })?
+                .collect();
+
+            if resolved.is_empty() {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("DNS returned no addresses for {host}"),
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
+            }
+
+            if !allowlisted {
+                for addr in &resolved {
+                    if is_disallowed_ip(addr.ip()) {
+                        return Err(Box::new(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            format!("SSRF/rebind blocked non-global IP for {host}"),
+                        ))
+                            as Box<dyn std::error::Error + Send + Sync>);
+                    }
+                }
+            }
+
+            let addrs: reqwest::dns::Addrs = Box::new(resolved.into_iter());
+            Ok(addrs)
+        })
+    }
+}

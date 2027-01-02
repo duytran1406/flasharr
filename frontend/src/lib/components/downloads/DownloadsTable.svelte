@@ -18,7 +18,7 @@
     type DownloadTask,
     type StatusCounts,
   } from '$lib/stores/downloads.svelte';
-  import type { BatchSubItem, SeasonSubGroup } from './batchHierarchy';
+  import { seasonFailure, seasonToBatchGroup, type BatchSubItem } from './batchHierarchy';
   import DownloadsTableLeafRow from './DownloadsTableLeafRow.svelte';
   import LucianPagination from '$lib/components/ui/LucianPagination.svelte';
   import {
@@ -123,8 +123,8 @@
   let isSourceDropdownOpen = $state(false);
   let isStatusDropdownOpen = $state(false);
 
-  /** Seasons default expanded when their parent series batch is expanded. */
-  let collapsedSeasons = new SvelteSet<string>();
+  /** Keep seasons closed until the user opens them. */
+  let expandedSeasons = new SvelteSet<string>();
   let failedPosters = new SvelteSet<string>();
   let seasonPostersByTmdb = new SvelteMap<number, SeriesSeasonPosterMap>();
   // Intentionally non-reactive so recording in-flight IDs does not re-trigger the effect.
@@ -145,34 +145,12 @@
   });
 
   function isSeasonExpanded(seasonKey: string): boolean {
-    return !collapsedSeasons.has(seasonKey);
+    return expandedSeasons.has(seasonKey);
   }
 
   function toggleSeason(seasonKey: string) {
-    if (collapsedSeasons.has(seasonKey)) collapsedSeasons.delete(seasonKey);
-    else collapsedSeasons.add(seasonKey);
-  }
-
-  function seasonToBatchGroup(series: BatchGroup, season: SeasonSubGroup): BatchGroup {
-    return {
-      batchId: season.key,
-      batchName: `${series.batchName} · ${season.label}`,
-      hierarchyKind: 'series',
-      downloads: season.downloads,
-      itemSummaryLabel: `${season.episodes.length} ${season.episodes.length === 1 ? 'episode' : 'episodes'}`,
-      totalItems: season.totalItems,
-      totalSize: season.totalSize,
-      downloaded: season.downloaded,
-      progress: season.progress,
-      speed: season.speed,
-      source: season.source,
-      activeCount: season.activeCount,
-      completedCount: season.completedCount,
-      failedCount: season.failedCount,
-      pausedCount: season.pausedCount,
-      queuedCount: season.queuedCount,
-      createdAt: season.createdAt,
-    };
+    if (expandedSeasons.has(seasonKey)) expandedSeasons.delete(seasonKey);
+    else expandedSeasons.add(seasonKey);
   }
 
   function fallbackSubItems(group: BatchGroup): BatchSubItem[] {
@@ -201,7 +179,7 @@
   let tableSlots = $derived(
     effectiveTotal === 0
       ? 0
-      : totalPages > 1
+      : true
         ? effectiveLimit
         : Math.min(effectiveLimit, effectiveTotal),
   );
@@ -588,7 +566,8 @@
                   {#each group.seasons as season (season.key)}
                     {@const seasonExpanded = isSeasonExpanded(season.key)}
                     {@const seasonGroup = seasonToBatchGroup(group, season)}
-                    {@const seasonStatus = getBatchStatus(seasonGroup)}
+                    {@const failure = seasonFailure(season)}
+                    {@const seasonStatus = getBatchStatus(failure ? seasonGroup : season)}
                     {@const seasonPoster =
                       seriesPosterMap?.bySeason.get(season.season) ?? titlePoster}
                     <CuiTableCell
@@ -602,7 +581,7 @@
                       statusColor={downloadRowStatusColor(seasonStatus.state)}
                       statusLabel={seasonStatus.state}
                       expandLabel={`Toggle ${season.label}`}
-                      ariaLabel={`Toggle ${season.label}`}
+                      ariaLabel={`Toggle ${season.label}, ${season.itemSummaryLabel}${failure ? `, ${failure}` : ''}`}
                       leadClass="filename-cell season-name-cell"
                       onToggle={() => toggleSeason(season.key)}
                       onclick={() => toggleSeason(season.key)}
@@ -628,11 +607,11 @@
                       {#snippet lead()}
                         <span class="season-name">
                           <strong>{season.label}</strong>
-                          <span class="season-ep-count">
-                            ({season.episodes.length}
-                            {season.episodes.length === 1 ? 'episode' : 'episodes'})
-                          </span>
+                          <span class="season-ep-count">({season.itemSummaryLabel})</span>
                         </span>
+                        {#if failure}
+                          <span class="season-failure">{failure}</span>
+                        {/if}
                       {/snippet}
 
                       {#snippet cells()}
@@ -707,28 +686,30 @@
               {/snippet}
             </CuiTableCell>
           {:else}
-            {@const task = row.download}
-            {@const leafPoster = resolveDownloadPosterUrl(posterIndex, task)}
-            <DownloadsTableLeafRow
-              subItem={{
-                key: task.id,
-                label: task.tmdb_title || task.filename,
-                sublabel:
-                  task.tmdb_title && task.tmdb_title !== task.filename ? task.filename : null,
-                task,
-                size: task.size || 0,
-              }}
-              tier={1}
-              posterUrl={leafPoster}
-              selected={selectedRowId === task.id}
-              checked={selectedTaskIds.has(task.id)}
-              justCompleted={justCompletedIds.has(task.id)}
-              onSelectRow={onRowSelect}
-              onToggleCheck={(id) => onToggleTaskSelect?.([id])}
-              onShowDetails={(t) => onShowTaskDetails?.(t)}
-              {onEvaluateTask}
-              onContextMenu={onDownloadContextMenu}
-            />
+            {#if row.showJob !== false}
+              {@const task = row.download}
+              {@const leafPoster = resolveDownloadPosterUrl(posterIndex, task)}
+              <DownloadsTableLeafRow
+                subItem={{
+                  key: task.id,
+                  label: task.tmdb_title || task.filename,
+                  sublabel:
+                    task.tmdb_title && task.tmdb_title !== task.filename ? task.filename : null,
+                  task,
+                  size: task.size || 0,
+                }}
+                tier={1}
+                posterUrl={leafPoster}
+                selected={selectedRowId === task.id}
+                checked={selectedTaskIds.has(task.id)}
+                justCompleted={justCompletedIds.has(task.id)}
+                onSelectRow={onRowSelect}
+                onToggleCheck={(id) => onToggleTaskSelect?.([id])}
+                onShowDetails={(t) => onShowTaskDetails?.(t)}
+                {onEvaluateTask}
+                onContextMenu={onDownloadContextMenu}
+              />
+            {/if}
             {#each row.subItems ?? [] as subItem (subItem.key)}
               <DownloadsTableLeafRow
                 {subItem}
@@ -784,15 +765,19 @@
     --dl-thead-h: var(--cui-table-thead-h);
     --dl-row-h: var(--cui-table-row-h);
     flex: none;
-    min-height: calc(var(--cui-table-thead-h) + var(--cui-table-slots, 9) * var(--cui-table-row-h));
+    height: min(calc(var(--cui-table-thead-h) + var(--cui-table-slots, 12) * var(--cui-table-row-h)), calc(100dvh - 15rem));
     box-sizing: border-box;
     overflow-x: auto;
-    overflow-y: visible;
-    overscroll-behavior-x: contain;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     scrollbar-gutter: stable;
     border-block: 1px solid var(--cui-line);
     scrollbar-color: color-mix(in srgb, var(--cui-primary) 35%, transparent) transparent;
     scrollbar-width: thin;
+  }
+  /* Horizontal scrolling clips dropdowns when the filtered table has few rows. */
+  .table-wrapper:has(.status-dropdown-menu) {
+    min-height: calc(var(--dl-thead-h) + max(var(--cui-table-slots, 9) * var(--dl-row-h), 20rem));
   }
   .data-table {
     width: 100%;
@@ -815,10 +800,8 @@
   .data-table thead {
     position: sticky;
     top: 0;
-    background: color-mix(in srgb, var(--cui-surface-3) 96%, var(--cui-info) 4%);
+    background: var(--cui-surface-3);
     z-index: 10;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
   }
   .data-table th {
     box-sizing: border-box;
@@ -1062,6 +1045,7 @@
     background: color-mix(in srgb, var(--cui-primary) 9%, var(--cui-surface-3) 76%);
   }
   .data-table :global(tr.transfer-row:focus-visible),
+  .data-table :global(tr.season-row:focus-visible),
   .data-table :global(tr.batch-header-row:focus-visible) {
     outline: var(--cui-focus-ring);
     outline-offset: -2px;
@@ -1122,6 +1106,7 @@
   }
   .batch-lead-text {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 0.4rem;
     min-width: 0;
@@ -1140,7 +1125,7 @@
     font-variant-numeric: tabular-nums;
     font-size: 0.7rem;
     font-weight: 500;
-    flex: none;
+    white-space: normal;
   }
   .data-table :global(tr.batch-child-row) {
     background: color-mix(in srgb, var(--cui-surface-2) 90%, var(--cui-surface-3) 10%);
@@ -1164,6 +1149,7 @@
     background: color-mix(in srgb, var(--cui-info) 11%, var(--cui-surface-3) 86%);
   }
   .data-table :global(td.season-name-cell) {
+    display: table-cell;
     vertical-align: middle;
   }
   .dl-poster-thumb.is-season {
@@ -1174,8 +1160,18 @@
     width: 24px;
     height: 24px;
   }
+  .season-failure {
+    display: block;
+    margin-top: 0.2rem;
+    color: var(--cui-danger);
+    font-size: var(--cui-text-xs);
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .season-name {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 0.45rem;
     min-width: 0;
@@ -1195,7 +1191,7 @@
     font-size: 0.68rem;
     font-weight: 500;
     color: var(--cui-text-secondary);
-    white-space: nowrap;
+    white-space: normal;
   }
   .data-table :global(.episode-title) {
     font-weight: 650;

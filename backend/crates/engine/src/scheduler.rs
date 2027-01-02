@@ -377,6 +377,8 @@ mod tests {
                         expires_at: None,
                         reusable: false,
                         checksum: None,
+                        headers: Vec::new(),
+                        stream_kind: flasharr_core::ports::DirectLinkKind::File,
                     })
                     .collect(),
             ),

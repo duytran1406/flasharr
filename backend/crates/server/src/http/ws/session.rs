@@ -116,10 +116,6 @@ async fn read_loop(
             }
         }
     };
-    // Disconnect: remove subscriptions from any search runs so the grace rule can run.
-    for topic in feed.subscriptions() {
-        runs.unwatch(&topic);
-    }
     let (code, reason) = match end {
         End::ClientLeft => return,
         End::Shutdown | End::BusClosed => (close_code::AWAY, "server shutting down"),
@@ -169,20 +165,12 @@ async fn handle_client(
     let replies = match serde_json::from_str::<ClientMessage>(text) {
         Ok(ClientMessage::Subscribe { topic, after }) => match parse_topic(&topic) {
             Some(topic) => {
-                // Recording the subscription here is what tells a running
-                // search that somebody is watching it, so the no-subscriber
-                // grace period does not cancel it (A-M3-6).
-                if !feed.is_subscribed(&topic) {
-                    runs.watch(&topic);
-                }
+                runs.watch(&topic);
                 feed.subscribe(topic, after)
             }
             None => vec![error(format!("unknown topic {topic:?}"))],
         },
         Ok(ClientMessage::Unsubscribe { topic }) => {
-            if feed.is_subscribed(&topic) {
-                runs.unwatch(&topic);
-            }
             feed.unsubscribe(&topic);
             Vec::new()
         }

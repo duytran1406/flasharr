@@ -164,6 +164,10 @@ fn source_of(locator: &Locator) -> SourceDto {
             kind: SourceKindDto::DebridItem,
             display: "item on a debrid service".to_owned(),
         },
+        Locator::Stream { url, .. } => SourceDto {
+            kind: SourceKindDto::HostedFile,
+            display: url.redacted(),
+        },
     }
 }
 
@@ -327,6 +331,14 @@ fn transport_and_provider_of(
             transport: Transport::Http,
             ..
         }) => {
+            if let Locator::Stream { is_hls, .. } = &acquisition.locator {
+                let label = if *is_hls {
+                    "HLS Stream"
+                } else {
+                    "Direct Stream"
+                };
+                return (Some("stream".to_owned()), Some(label.to_owned()));
+            }
             let hosted_debrid = match &acquisition.locator {
                 Locator::HostedFile { url } => debrid_label_from_hosted_url(url),
                 _ => None,
@@ -353,6 +365,11 @@ fn transport_and_provider_of(
                     Locator::Torrent { .. } | Locator::DebridItem { .. } => {
                         Some("Debrid".to_owned())
                     }
+                    Locator::Stream { is_hls, .. } => Some(if *is_hls {
+                        "HLS Stream".to_owned()
+                    } else {
+                        "Direct Stream".to_owned()
+                    }),
                 });
             (Some(transport.to_owned()), label)
         }
@@ -367,6 +384,7 @@ fn transport_and_provider_of(
                     .or_else(|| infer_provider_from_id(provider.as_str()).map(str::to_owned))
                     .or_else(|| Some("Debrid".to_owned())),
             ),
+            Locator::Stream { .. } => (Some("stream".to_owned()), Some("Direct Stream".to_owned())),
             Locator::HostedFile { url } | Locator::HostedFolder { url } => {
                 if let Some(debrid) = debrid_label_from_hosted_url(url) {
                     (Some("debrid_http".to_owned()), Some(debrid.to_owned()))
@@ -698,7 +716,9 @@ pub fn has_placement_conflict(acquisition: &Acquisition) -> bool {
     acquisition.files.iter().any(|f| {
         f.tracking.as_ref().is_some_and(|t| {
             t.state == AcquisitionFileState::Failed
-                && t.error.as_deref().is_some_and(message_mentions_already_exists)
+                && t.error
+                    .as_deref()
+                    .is_some_and(message_mentions_already_exists)
         })
     })
 }
@@ -874,7 +894,9 @@ pub struct AcquisitionEvaluationDto {
     pub skipped_files: usize,
 }
 
-impl From<flasharr_core::app::import::evaluate::AcquisitionEvaluation> for AcquisitionEvaluationDto {
+impl From<flasharr_core::app::import::evaluate::AcquisitionEvaluation>
+    for AcquisitionEvaluationDto
+{
     fn from(eval: flasharr_core::app::import::evaluate::AcquisitionEvaluation) -> Self {
         use flasharr_core::app::import::evaluate::{ConflictRecommendation, ConflictVerdict};
         Self {
@@ -906,7 +928,9 @@ impl From<flasharr_core::app::import::evaluate::AcquisitionEvaluation> for Acqui
                     incoming: c.incoming.into(),
                     comparison: ConflictComparisonDto {
                         recommendation: match c.comparison.recommendation {
-                            ConflictRecommendation::Overwrite => ConflictRecommendationDto::Overwrite,
+                            ConflictRecommendation::Overwrite => {
+                                ConflictRecommendationDto::Overwrite
+                            }
                             ConflictRecommendation::Skip => ConflictRecommendationDto::Skip,
                             ConflictRecommendation::Review => ConflictRecommendationDto::Review,
                         },

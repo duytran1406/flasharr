@@ -23,7 +23,10 @@ use crate::{
     domain::{
         media::{MediaKind, MediaRef, Target},
         media_probe::{self, ContainerFormat, MediaProbeReport, ProbeError},
-        release::{normalize_vietnamese, smart_parse, ParsedMedia, QualityAttributes},
+        release::{
+            explicit_season_in_path, normalize_vietnamese, parse_episode_coordinates, smart_parse,
+            ParsedMedia, QualityAttributes,
+        },
         CoreError, ErrorClass,
     },
     ports::{
@@ -1230,20 +1233,26 @@ pub fn parse_episode_numbers(
     if let Some(hit) = extract_sxxexx_claims(base) {
         return Some(hit);
     }
-    let parsed = smart_parse(base);
-    if let (Some(s), Some(e)) = (parsed.season, parsed.episode) {
-        if e > 0 {
-            return Some((s, vec![e]));
+    // `smart_parse` defaults a bare episode to S01. Prefer real season evidence.
+    let context = explicit_season_in_path(base)
+        .or_else(|| extract_parent_season(path))
+        .or(match fallback_target {
+            Some(Target::Season { season } | Target::Episode { season, .. }) => Some(season),
+            _ => None,
+        });
+    if let Some(season) = context {
+        if let Some((explicit, episodes)) = parse_episode_coordinates(base) {
+            return Some((explicit.unwrap_or(season), episodes));
         }
     }
-    if let Some(s) = extract_parent_season(path).or(match fallback_target {
-        Some(Target::Season { season }) => Some(season),
-        _ => None,
-    }) {
-        if let Some(e) = parsed.episode.or_else(|| extract_bare_episode(base)) {
-            if e > 0 {
-                return Some((s, vec![e]));
-            }
+    let parsed = smart_parse(base);
+    if let Some(season) = context.or(parsed.season) {
+        if let Some(ep) = parsed
+            .episode
+            .or_else(|| extract_bare_episode(base))
+            .filter(|&e| e > 0)
+        {
+            return Some((season, vec![ep]));
         }
     }
     match fallback_target {

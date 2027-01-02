@@ -137,6 +137,8 @@ mod tests {
             expires_at: None,
             reusable: false,
             checksum: None,
+            headers: Vec::new(),
+            stream_kind: crate::ports::DirectLinkKind::File,
         };
         ClientJob {
             acquisition: AcquisitionId::new(acquisition).unwrap(),

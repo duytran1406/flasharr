@@ -11,7 +11,11 @@
 //! and the answers are published as `cache_updated` — the check never delays
 //! the results (A-M4-1) and never fails the search.
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use tokio::{
     sync::{mpsc, OwnedSemaphorePermit, Semaphore},
@@ -33,7 +37,7 @@ use crate::{
 };
 
 use super::{
-    group::candidate_from_raw_for_target,
+    group::candidate_from_raw_for_source,
     session::{Batch, SearchSession, SourceState},
 };
 
@@ -64,22 +68,26 @@ impl Default for FanoutConfig {
         Self {
             deadline: Duration::from_secs(3600),
             source_timeout: Duration::from_secs(1800),
-            concurrency: 4,
+            concurrency: 10,
             cache_timeout: Duration::from_secs(120),
         }
     }
 }
 
-/// One source's answer.
-struct SourceAnswer {
-    source: SourceId,
-    /// Every query this source was asked (more than one when a season was
-    /// expanded into episodes).
-    outcome: Result<Vec<(Target, RawCandidate)>, CoreError>,
-    /// Queries that never answered within the source's own bound.
-    unfinished: usize,
-    /// How many queries the source was asked in total.
-    asked: usize,
+/// Streaming messages emitted by one source task as each query completes.
+enum SourceMessage {
+    Partial {
+        source: SourceId,
+        target: Target,
+        raw: Vec<RawCandidate>,
+        id_matched: bool,
+    },
+    Finished {
+        source: SourceId,
+        failure: Option<CoreError>,
+        unfinished: usize,
+        asked: usize,
+    },
 }
 
 /// Runs the fan-out for a session to completion.
@@ -99,7 +107,7 @@ pub async fn run_fanout(
     config: FanoutConfig,
 ) -> Vec<SourceId> {
     let permits = Arc::new(Semaphore::new(config.concurrency.max(1)));
-    let (tx, mut rx) = mpsc::channel::<SourceAnswer>(sources.len().max(1));
+    let (tx, mut rx) = mpsc::channel::<SourceMessage>((sources.len() * 4).max(16));
     let mut tasks = JoinSet::new();
     let mut running: Vec<SourceId> = Vec::new();
 
@@ -136,28 +144,48 @@ pub async fn run_fanout(
     drop(tx);
 
     let mut answered: HashSet<SourceId> = HashSet::new();
+    let mut accepted_counts: HashMap<SourceId, usize> = HashMap::new();
     let mut timed_out: Vec<SourceId> = Vec::new();
     let mut published_timeout: HashSet<SourceId> = HashSet::new();
     let mut checked_hashes: HashSet<InfoHash> = HashSet::new();
     let mut cache_tasks = JoinSet::new();
     let started = std::time::Instant::now();
-    while let Some(answer) =
-        next_answer(&mut rx, config.deadline.saturating_sub(started.elapsed())).await
+    while let Some(message) =
+        next_message(&mut rx, config.deadline.saturating_sub(started.elapsed())).await
     {
-        answered.insert(answer.source.clone());
-        if answer.unfinished > 0 {
-            timed_out.push(answer.source.clone());
-            published_timeout.insert(answer.source.clone());
+        match message {
+            SourceMessage::Partial {
+                source,
+                target,
+                raw,
+                id_matched,
+            } => {
+                let added = apply_partial(&session, &bus, &ids, &source, target, &raw, id_matched);
+                *accepted_counts.entry(source).or_default() += added;
+                spawn_streaming_cache_checks(
+                    &session,
+                    &cache_checkers,
+                    &bus,
+                    config.cache_timeout,
+                    &mut checked_hashes,
+                    &mut cache_tasks,
+                );
+            }
+            SourceMessage::Finished {
+                source,
+                failure,
+                unfinished,
+                asked,
+            } => {
+                answered.insert(source.clone());
+                if unfinished > 0 {
+                    timed_out.push(source.clone());
+                    published_timeout.insert(source.clone());
+                }
+                let count = accepted_counts.get(&source).copied().unwrap_or(0);
+                apply_finished(&session, &bus, source, failure, unfinished, asked, count);
+            }
         }
-        apply_answer(&session, &bus, &ids, answer);
-        spawn_streaming_cache_checks(
-            &session,
-            &cache_checkers,
-            &bus,
-            config.cache_timeout,
-            &mut checked_hashes,
-            &mut cache_tasks,
-        );
     }
     for source in unanswered(&running, &answered) {
         if !timed_out.contains(&source) {
@@ -205,11 +233,12 @@ async fn run_source(
     permits: Arc<Semaphore>,
     bound: Duration,
     deadline: Duration,
-    tx: mpsc::Sender<SourceAnswer>,
+    tx: mpsc::Sender<SourceMessage>,
 ) {
     let source_id = source.id();
+    let id_matched = source.capabilities().needs_external_ids;
     let asked = queries.len();
-    let mut candidates = Vec::new();
+    let mut received_any_raw = false;
     let mut unfinished = 0;
     let mut failure: Option<CoreError> = None;
     let started = std::time::Instant::now();
@@ -226,23 +255,31 @@ async fn run_source(
         drop(permit);
         match outcome {
             Ok(Ok(found)) => {
-                let target = query.target;
-                candidates.extend(found.into_iter().map(|item| (target, item)));
+                if !found.is_empty() {
+                    received_any_raw = true;
+                    let _ = tx
+                        .send(SourceMessage::Partial {
+                            source: source_id.clone(),
+                            target: query.target,
+                            raw: found,
+                            id_matched,
+                        })
+                        .await;
+                }
             }
             Ok(Err(error)) => failure = Some(error),
             Err(_) => unfinished += 1,
         }
     }
-    let outcome = match failure {
-        // Every query failed the same way: that is the source's state.
-        Some(error) if candidates.is_empty() && unfinished == 0 => Err(error),
-        // Some queries answered: the source served what it could.
-        Some(_) | None => Ok(candidates),
+    let failure = if received_any_raw || unfinished > 0 {
+        None
+    } else {
+        failure
     };
     let _ = tx
-        .send(SourceAnswer {
+        .send(SourceMessage::Finished {
             source: source_id,
-            outcome,
+            failure,
             unfinished,
             asked,
         })
@@ -261,11 +298,11 @@ async fn acquire_slot(permits: &Arc<Semaphore>) -> OwnedSemaphorePermit {
     }
 }
 
-/// Waits for the next source answer, or `None` at the deadline.
-async fn next_answer(
-    rx: &mut mpsc::Receiver<SourceAnswer>,
+/// Waits for the next source message, or `None` at the deadline.
+async fn next_message(
+    rx: &mut mpsc::Receiver<SourceMessage>,
     remaining: Duration,
-) -> Option<SourceAnswer> {
+) -> Option<SourceMessage> {
     if remaining.is_zero() {
         return None;
     }
@@ -290,79 +327,83 @@ async fn abort_outstanding(tasks: &mut JoinSet<()>) {
 /// What the browser is told when a source did not answer in time.
 const TIMED_OUT_REASON: &str = "timed out";
 
-/// Applies one answer to the session and publishes what changed.
-fn apply_answer(
+/// Applies one partial batch from a source and publishes what changed.
+fn apply_partial(
     session: &Arc<SearchSession>,
     bus: &Arc<EventBus>,
     ids: &Arc<dyn IdGenerator>,
-    answer: SourceAnswer,
+    source: &SourceId,
+    target: Target,
+    raw: &[RawCandidate],
+    id_matched: bool,
+) -> usize {
+    let candidates: Vec<_> = raw
+        .iter()
+        .filter_map(|item| {
+            let id = CandidateId::new(ids.new_id()).ok()?;
+            candidate_from_raw_for_source(item, source, id, &session.intent, Some(target), id_matched)
+        })
+        .collect();
+    let count = candidates.len();
+    let batch: Batch = session.add_candidates(candidates);
+    publish_candidates(bus, session, source, &batch);
+    count
+}
+
+/// Records the terminal state of a source and publishes its completion event.
+fn apply_finished(
+    session: &Arc<SearchSession>,
+    bus: &Arc<EventBus>,
+    source: SourceId,
+    failure: Option<CoreError>,
+    unfinished: usize,
+    asked: usize,
+    count: usize,
 ) {
-    match answer.outcome {
-        Ok(raw) => {
-            let candidates: Vec<_> = raw
-                .iter()
-                .filter_map(|(query_target, item)| {
-                    let id = CandidateId::new(ids.new_id()).ok()?;
-                    candidate_from_raw_for_target(
-                        item,
-                        &answer.source,
-                        id,
-                        &session.intent,
-                        Some(*query_target),
-                    )
-                })
-                .collect();
-            let count = candidates.len();
-            let batch: Batch = session.add_candidates(candidates);
-            publish_candidates(bus, session, &answer.source, &batch);
-            // A source that answered every query is done; one that left some
-            // unanswered has timed out, and says so (B-SRCH-15).
-            let state = if answer.unfinished > 0 {
-                SourceState::TimedOut
-            } else {
-                SourceState::Done { count }
-            };
-            session.set_source_state(answer.source.clone(), state);
-            if answer.unfinished > 0 {
-                publish(
-                    bus,
-                    session,
-                    DomainEvent::SearchSourceFailed {
-                        search: session.id.clone(),
-                        source: answer.source.clone(),
-                        message: format!(
-                            "{} of {} searches did not answer in time",
-                            answer.unfinished, answer.asked
-                        ),
-                    },
-                );
-            } else {
-                publish(
-                    bus,
-                    session,
-                    DomainEvent::SearchSourceFinished {
-                        search: session.id.clone(),
-                        source: answer.source.clone(),
-                        count,
-                    },
-                );
-            }
-        }
-        Err(error) => {
-            let state = SourceState::Failed {
+    if let Some(error) = failure {
+        let state = SourceState::Failed {
+            message: error.to_string(),
+        };
+        session.set_source_state(source.clone(), state);
+        publish(
+            bus,
+            session,
+            DomainEvent::SearchSourceFailed {
+                search: session.id.clone(),
+                source,
                 message: error.to_string(),
-            };
-            session.set_source_state(answer.source.clone(), state);
-            publish(
-                bus,
-                session,
-                DomainEvent::SearchSourceFailed {
-                    search: session.id.clone(),
-                    source: answer.source.clone(),
-                    message: error.to_string(),
-                },
-            );
-        }
+            },
+        );
+        return;
+    }
+    // A source that answered every query is done; one that left some
+    // unanswered has timed out, and says so (B-SRCH-15).
+    let state = if unfinished > 0 {
+        SourceState::TimedOut
+    } else {
+        SourceState::Done { count }
+    };
+    session.set_source_state(source.clone(), state);
+    if unfinished > 0 {
+        publish(
+            bus,
+            session,
+            DomainEvent::SearchSourceFailed {
+                search: session.id.clone(),
+                source,
+                message: format!("{unfinished} of {asked} searches did not answer in time"),
+            },
+        );
+    } else {
+        publish(
+            bus,
+            session,
+            DomainEvent::SearchSourceFinished {
+                search: session.id.clone(),
+                source,
+                count,
+            },
+        );
     }
 }
 

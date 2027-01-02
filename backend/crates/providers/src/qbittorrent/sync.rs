@@ -195,7 +195,6 @@ impl QBitSync {
         let delta = self.mirror.lock().await.apply(sync);
         *needs_full = false;
         self.publish(&delta);
-        drop(needs_full);
 
         // Transfer info is best effort: it does not fail a poll that succeeded.
         if let Ok(info) = self.client.transfer_info().await {
@@ -206,6 +205,7 @@ impl QBitSync {
         // so season/pack views show real per-episode % and status instead of 0% QUEUED.
         let now = Instant::now();
         self.refresh_active_torrent_files(now).await;
+        drop(needs_full);
 
         // Queue hygiene sweep runs at most once per minute and only touches `flasharr:` torrents.
         let sweep_due = self.cleaner.lock().await.is_due(now, DEFAULT_SWEEP_INTERVAL);
@@ -238,42 +238,42 @@ impl QBitSync {
             mirror
                 .torrents()
                 .filter_map(|(hash, torrent)| {
-                    super::download_client::acquisition_from_tags(&torrent.tags)?;
-                    let mapped = super::state::map(torrent);
-                    let active = matches!(
-                        mapped,
-                        flasharr_core::ports::ClientItemState::Downloading
-                            | flasharr_core::ports::ClientItemState::Queued
-                    );
-                    let finished_missing_files = matches!(
-                        mapped,
-                        flasharr_core::ports::ClientItemState::Finished
-                    ) && mirror
-                        .get(hash)
-                        .is_some_and(|item| item.files.is_empty());
-                    if !active && !finished_missing_files {
+                    let item = mirror.get(hash)?;
+                    if item.acquisition.is_none()
+                        || !matches!(
+                            item.state,
+                            flasharr_core::ports::ClientItemState::Downloading
+                                | flasharr_core::ports::ClientItemState::Queued
+                        )
+                    {
                         return None;
                     }
                     let due = last_map.get(hash).is_none_or(|prev| {
                         now.saturating_duration_since(*prev) >= DEFAULT_FILES_POLL_INTERVAL
                     });
-                    if !due {
+                    if !due && super::state::is_active(torrent) {
                         return None;
                     }
                     last_map.insert(hash.to_owned(), now);
-                    Some((hash.to_owned(), torrent.name.clone()))
+                    // The display name can differ from the directory on disk.
+                    let root = torrent
+                        .content_path
+                        .rsplit(['/', '\\'])
+                        .find(|part| !part.is_empty())
+                        .unwrap_or(&torrent.name);
+                    Some((hash.to_owned(), root.to_owned()))
                 })
                 .collect()
         };
 
-        for (hash, torrent_name) in candidates {
+        for (hash, root) in candidates {
             let Ok(raw_files) = self.client.torrent_files(&hash).await else {
                 continue;
             };
             if raw_files.is_empty() {
                 continue;
             }
-            let snapshots = Mirror::files_to_snapshots(&torrent_name, &raw_files);
+            let snapshots = Mirror::files_to_snapshots(&root, &raw_files);
             if snapshots.is_empty() {
                 continue;
             }

@@ -5,22 +5,22 @@
   import SmartSearchEpisodeGroup from './SmartSearchEpisodeGroup.svelte';
   import {
     formatResultSize,
-    rankReleases,
     resultSource,
-    seasonPackageReleases,
+    type seasonReleaseView,
     seasonCoverage,
     type RawSearchResult,
     type SmartSearchEpisodeGroupLike,
-    type SmartSearchSeasonLike,
     type SourceFilter,
   } from './resultUtils';
 
   interface Props {
-    season: SmartSearchSeasonLike;
+    view: ReturnType<typeof seasonReleaseView>;
     existingDownloads?: Set<string>;
     expandedEpisodes?: Record<string, boolean>;
     source?: SourceFilter;
     targetEpisode?: number | null;
+    tagged?: boolean;
+    recommend?: boolean;
     onToggleEpisode?: (key: string) => void;
     onDownload?: (file: RawSearchResult, event: MouseEvent) => void;
     onDetails?: (file: RawSearchResult) => void;
@@ -28,21 +28,21 @@
   }
 
   let {
-    season,
+    view,
     existingDownloads = new Set(),
     expandedEpisodes = {},
     source = 'best',
     targetEpisode = null,
+    tagged = false,
+    recommend = true,
     onToggleEpisode,
     onDownload,
     onDetails,
     onManualAdd,
   }: Props = $props();
 
-  const isSingleEpisode = $derived(targetEpisode !== null && targetEpisode !== undefined);
-  const packages = $derived(
-    isSingleEpisode ? [] : rankReleases(seasonPackageReleases(season, source)),
-  );
+  const { season, packages, episodes } = $derived(view);
+  const isSingleEpisode = $derived(targetEpisode !== null);
   const packsPanelId = $props.id();
   const packsExpanded = $derived(Boolean(expandedEpisodes[`packs-${season.season}`]));
   const debridPackCount = $derived(
@@ -76,13 +76,6 @@
             .filter((n) => Number.isInteger(n) && n > 0)
         : [],
   );
-  const episodes = $derived(
-    (season.episodes_grouped ?? []).filter(
-      (ep) =>
-        ep.episode_number !== 0 &&
-        (!isSingleEpisode || Number(ep.episode_number) === targetEpisode),
-    ),
-  );
   const coverage = $derived(seasonCoverage(season, source, existingDownloads));
   const coveragePct = $derived(
     coverage.total !== null && coverage.total > 0
@@ -97,8 +90,8 @@
 </script>
 
 {#if episodes.length > 0 || packages.length > 0}
-  <div class="season-section">
-    <header class="season-header">
+  <tbody class="season-section">
+    <tr><td colspan="4"><header class="season-header">
       <div class="season-head-top">
         <h3 class="season-title">
           {#if isSingleEpisode}
@@ -109,6 +102,7 @@
         </h3>
         {#if !isSingleEpisode}
           <p class="coverage-note">
+            {#if tagged}Before tag filter · {/if}
             {#if coverage.total !== null && coverage.total > 0}
               {coverage.ready}/{coverage.total} episodes covered · {coverage.existing} owned ·
               <strong class:gap={coverage.missing}
@@ -145,9 +139,9 @@
         {coverage.unverifiedPacks} pack{coverage.unverifiedPacks === 1 ? '' : 's'} with unverified contents;
         excluded from coverage.
       </p>{/if}
-    <div class="episode-list u044-group">
+    </td></tr>
       {#if packages.length > 0}
-        <div class="packs-batch-row">
+        <tr class="packs-batch-row"><td colspan="4">
           <button
             class="packs-trigger u044-q"
             type="button"
@@ -195,50 +189,43 @@
                   totalSeasonEpisodes={coverage.total}
                   {expectedEpisodeNumbers}
                   rank={idx + 1}
-                  onGrabPack={(file, event) => onDownload?.(file, event)}
-                  onGrabFile={(file, event) => onDownload?.(file, event)}
+                  onGrabPack={onDownload}
+                  onGrabFile={onDownload}
                   {onDetails}
                 />
               {/each}
             </div>
           </Disclosure>
-        </div>
+        </td></tr>
       {/if}
-      {#each episodes as ep (ep.episode_number)}
+  </tbody>
+      {#each episodes as { ep, releases } (ep.episode_number)}
         {@const key = `ep-${season.season}-${ep.episode_number}`}
         {@const code = `S${String(season.season).padStart(2, '0')}E${String(ep.episode_number).padStart(2, '0')}`}
         <SmartSearchEpisodeGroup
           {ep}
           season={season.season}
-          seasonData={season}
+          {releases}
+          {recommend}
           expanded={expandedEpisodes[key]}
           isDownloaded={existingDownloads.has(code)}
-          {source}
-          includePackages={!isSingleEpisode}
           onToggle={() => onToggleEpisode?.(key)}
           {onDownload}
           {onDetails}
-          onManualAdd={() => onManualAdd?.(season.season, ep)}
+          onManualAdd={onManualAdd && (() => onManualAdd?.(season.season, ep))}
         />
       {/each}
-    </div>
-  </div>
 {/if}
 
 <style>
-  .season-section {
-    margin-block: var(--cui-space-lg);
-    font-variant-numeric: tabular-nums;
-  }
-  .season-section:last-child {
-    margin-bottom: 0;
-  }
+  .season-section { font-variant-numeric: tabular-nums; }
+  td { padding: 0; }
   .season-header {
     display: flex;
     flex-direction: column;
     gap: var(--cui-space-xs);
-    padding: 4px 0 8px 12px;
-    box-shadow: inset 3px 0 var(--cui-primary);
+    padding: 8px var(--release-cell-pad, 8px);
+    background: var(--cui-surface-2);
     border-bottom: 1px solid var(--cui-line);
   }
   .season-head-top {
@@ -298,19 +285,7 @@
   .gap {
     color: var(--cui-warning);
   }
-  .episode-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: var(--cui-space-sm);
-  }
-  .packs-batch-row {
-    border: 1px solid color-mix(in srgb, var(--cui-warning) 35%, var(--cui-line));
-    clip-path: var(--cui-chamfer-sm);
-    background: color-mix(in srgb, var(--cui-surface-2) 65%, transparent);
-    box-shadow: inset 2px 0 color-mix(in srgb, var(--cui-warning) 60%, transparent);
-    overflow: hidden;
-  }
+  .packs-batch-row td { border-bottom: 1px solid var(--cui-line); }
   .packs-trigger {
     display: flex;
     align-items: center;

@@ -27,7 +27,10 @@ use flasharr_core::{
 use reqwest::Url;
 
 use crate::common::{
-    http::{build_client, same_origin, HttpProfile, RedirectRule},
+    http::{
+        build_client_with_options, same_origin, ClientBuildOptions, EgressRoute, HttpProfile,
+        RedirectRule, TransportMode,
+    },
     net_guard::{fetch_checked, FetchPolicy},
 };
 
@@ -129,7 +132,14 @@ impl TrackerClient {
             user_agent: USER_AGENT,
             redirects: RedirectRule::SameOriginOnly,
         };
-        let client = build_client(&profile)?;
+        let client = build_client_with_options(
+            &profile,
+            &ClientBuildOptions {
+                transport: TransportMode::ApiH2,
+                egress: EgressRoute::EnvVpnProxy,
+                dns_guard: None,
+            },
+        )?;
         Ok(Self {
             provider,
             base_url: normalized,
@@ -192,7 +202,33 @@ impl TrackerClient {
 
     /// Performs a politely paced, SSRF-guarded GET request returning UTF-8 text.
     pub async fn get_text(&self, url: &Url) -> Result<String, CoreError> {
+        let reg = crate::common::circuit_breaker::ProviderTelemetryRegistry::global();
+        let breaker_key = match (url.host_str(), url.port()) {
+            (Some(h), Some(p)) => format!("{}:{h}:{p}", self.provider),
+            (Some(h), None) => format!("{}:{h}", self.provider),
+            _ => self.provider.to_owned(),
+        };
+        if !self.allow_configured_private {
+            if let Some(ip) = url
+                .host_str()
+                .and_then(|h| h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok())
+            {
+                if crate::common::net_guard::is_disallowed_ip(ip) {
+                    return Err(CoreError::invalid(format!(
+                        "{}: target is a private address",
+                        self.provider
+                    )));
+                }
+            }
+        }
+        if reg.is_provider_cooling(&breaker_key) {
+            return Err(CoreError::unavailable(format!(
+                "{}: temporarily cooling down after repeated errors",
+                self.provider
+            )));
+        }
         self.pacer.wait().await;
+        let started = std::time::Instant::now();
         let policy = FetchPolicy {
             allow_private_origin: self.allow_configured_private.then_some(&self.base_url),
             allow_cross_origin: true,
@@ -200,15 +236,39 @@ impl TrackerClient {
             max_bytes: MAX_RESPONSE_BYTES,
             content_types: &[],
         };
-        let fetched = fetch_checked(url.as_str(), &policy)
-            .await
-            .map_err(|err| classify_fetch_error(self.provider, err))?;
+        let fetched = match fetch_checked(url.as_str(), &policy).await {
+            Ok(val) => val,
+            Err(err) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let msg = err.message();
+                let status = parse_http_status_from_msg(msg);
+                let is_to = msg.contains("timed out");
+                reg.record_provider_outcome(
+                    self.provider,
+                    ms,
+                    0,
+                    status,
+                    is_to,
+                    status.is_none() && !is_to,
+                );
+                if let (Some(host), Some(code)) = (url.host_str(), status) {
+                    reg.record_host_status(host, code);
+                }
+                return Err(classify_fetch_error(self.provider, err));
+            }
+        };
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let text = String::from_utf8_lossy(&fetched.bytes).into_owned();
         if is_anti_bot_challenge(&text) {
+            reg.record_provider_outcome(&breaker_key, ms, 0, Some(403), false, false);
             return Err(CoreError::unavailable(format!(
                 "{}: mirror returned an anti-bot challenge page",
                 self.provider
             )));
+        }
+        reg.record_provider_outcome(&breaker_key, ms, 1, None, false, false);
+        if let Some(host) = url.host_str() {
+            reg.record_host_status(host, 200);
         }
         Ok(text)
     }
@@ -429,6 +489,13 @@ fn words_appear_in_order(wanted: &[String], candidate: &[String]) -> bool {
         }
     }
     true
+}
+
+fn parse_http_status_from_msg(msg: &str) -> Option<u16> {
+    let idx = msg.find("HTTP ")?;
+    let rest = &msg[idx + 5..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<u16>().ok()
 }
 
 #[cfg(test)]

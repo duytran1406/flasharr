@@ -30,12 +30,7 @@ use flasharr_core::{
     ports::{ClientEvent, ClientItem, ClientItemState, ClientRef},
 };
 
-use super::{
-    client::QBitClient,
-    download_client::acquisition_from_tags,
-    models::Torrent,
-    state,
-};
+use super::{client::QBitClient, download_client::acquisition_from_tags, models::Torrent, state};
 
 /// Minimum interval between automated cleanup sweeps inside `QBitSync`.
 pub const DEFAULT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
@@ -223,7 +218,13 @@ impl QBitCleaner {
                     tracing::warn!(%hash, %acquisition, %reason, "qBittorrent cleaner: deleting malicious/non-video torrent");
                     let _ = client.delete_bulk(&[hash.as_str()], true).await;
                     self.forget_hash(&hash);
-                    events.push(error_event(reference, acquisition, title, reason, ErrorClass::Permanent));
+                    events.push(error_event(
+                        reference,
+                        acquisition,
+                        title,
+                        reason,
+                        ErrorClass::Permanent,
+                    ));
                 }
                 CleanupAction::RemoveStalled { reason } => {
                     tracing::warn!(%hash, %acquisition, %reason, "qBittorrent cleaner: removing stalled torrent for failover");
@@ -254,7 +255,12 @@ impl QBitCleaner {
         events
     }
 
-    fn evaluate_stall(&mut self, hash: &str, torrent: &Torrent, now: Instant) -> Option<CleanupAction> {
+    fn evaluate_stall(
+        &mut self,
+        hash: &str,
+        torrent: &Torrent,
+        now: Instant,
+    ) -> Option<CleanupAction> {
         if self.policy.stall_max_strikes == 0 || self.policy.stall_timeout_mins == 0 {
             self.stall_trackers.remove(hash);
             return None;
@@ -420,7 +426,9 @@ mod tests {
         let cid = ClientId::new("qbittorrent:test").unwrap();
 
         let manual = torrent("aaaa", "movies", "downloading", 0);
-        let events = cleaner.sweep(&cid, &client, &[manual], Instant::now()).await;
+        let events = cleaner
+            .sweep(&cid, &client, &[manual], Instant::now())
+            .await;
         assert!(events.is_empty());
         assert!(deleted.lock().unwrap().is_empty());
     }
@@ -467,10 +475,18 @@ mod tests {
         let stalled = torrent("cccc", "flasharr,flasharr:ACQ2", "stalledDL", 0);
 
         // Strike 1 at t0
-        assert!(cleaner.sweep(&cid, &client, &[stalled.clone()], t0).await.is_empty());
+        assert!(cleaner
+            .sweep(&cid, &client, std::slice::from_ref(&stalled), t0)
+            .await
+            .is_empty());
         // Strike 2 at +5m
         assert!(cleaner
-            .sweep(&cid, &client, &[stalled.clone()], t0 + Duration::from_secs(300))
+            .sweep(
+                &cid,
+                &client,
+                std::slice::from_ref(&stalled),
+                t0 + Duration::from_secs(300)
+            )
             .await
             .is_empty());
         // Speed recovers at +6m -> resets tracker
@@ -481,11 +497,21 @@ mod tests {
             .is_empty());
         // Stalls again -> needs fresh timeout & 3 strikes
         assert!(cleaner
-            .sweep(&cid, &client, &[stalled.clone()], t0 + Duration::from_secs(420))
+            .sweep(
+                &cid,
+                &client,
+                std::slice::from_ref(&stalled),
+                t0 + Duration::from_secs(420)
+            )
             .await
             .is_empty());
         assert!(cleaner
-            .sweep(&cid, &client, &[stalled.clone()], t0 + Duration::from_secs(720))
+            .sweep(
+                &cid,
+                &client,
+                std::slice::from_ref(&stalled),
+                t0 + Duration::from_secs(720)
+            )
             .await
             .is_empty());
         let events = cleaner

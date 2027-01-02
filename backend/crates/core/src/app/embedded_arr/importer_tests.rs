@@ -18,6 +18,26 @@ use crate::{
     testing::{FakeClock, FakeFileOps},
 };
 
+#[test]
+fn seasonless_anime_uses_the_grab_or_folder_season() {
+    let name =
+        "[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - 07 [1080p][Multiple Subtitle].mkv";
+    let target = Some(Target::Season { season: 3 });
+    assert_eq!(parse_episode_numbers(name, target), Some((3, vec![7])));
+    assert_eq!(
+        parse_episode_numbers("[Phim Media] Bo Bo Kinh Tam 07.mkv", target),
+        Some((3, vec![7]))
+    );
+    assert_eq!(
+        parse_episode_numbers(&format!("Season 3/{name}"), None),
+        Some((3, vec![7]))
+    );
+    assert_eq!(
+        parse_episode_numbers("Show.S01E07.mkv", target),
+        Some((1, vec![7]))
+    );
+}
+
 fn importer_ctx(
     kind: LibraryKind,
     store: Arc<FakeEmbeddedCatalogStore>,

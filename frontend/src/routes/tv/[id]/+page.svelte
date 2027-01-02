@@ -569,7 +569,7 @@
   <title>{tv?.name ? `${tv.name} - Flasharr` : 'TV Series - Flasharr'}</title>
 </svelte:head>
 
-<div class="media-detail-view title-view" data-view="tv">
+<div class="media-detail-view title-view" data-view="tv" aria-busy={loading || loadingSeason}>
   <div class="detail-container">
     {#if !loading && loadError && !tv}
       <div class="detail-error-wrap">

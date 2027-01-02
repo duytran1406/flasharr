@@ -1,6 +1,7 @@
 <!-- Lucian UX/UI Prompt #389 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#389 -->
 <script lang="ts">
   import {
+    ArrowRight,
     AudioLines,
     BellRing,
     Captions,
@@ -10,6 +11,7 @@
     X,
   } from 'lucide-svelte';
   import { onMount } from 'svelte';
+  import { resolve } from '$app/paths';
   import { Button, Modal } from '@media-set/core-ui';
   import ExpandingPanels, {
     type ExpandingPanelItem,
@@ -68,10 +70,10 @@
     {
       id: 'dubbing',
       title: 'Dubarr V2 · Dubbing',
-      summary: 'Configure Vietnamese AI dubbing endpoint, API key, target language, and policies.',
+      summary: 'Connect your Vietnamese AI dubbing service, encrypted API key, and auto-dub hooks.',
       statusText: 'Dubbing',
       accent: '#9966CC',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, #9966CC 14%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #9966CC 8%, transparent), transparent 70%)',
     },
     {
       id: 'media',
@@ -80,7 +82,7 @@
         'Embedded Radarr-lite/Sonarr-lite status plus Jellyfin & Emby library refresh hooks.',
       statusText: `${mediaInstanceCount} configured`,
       accent: 'var(--cui-primary)',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-primary) 13%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, var(--cui-primary) 8%, transparent), transparent 70%)',
     },
     {
       id: 'alerts',
@@ -88,7 +90,7 @@
       summary: 'Outbound Discord, Telegram, ntfy, webhook alerts and read-only iCal feed (.ics).',
       statusText: `${alertInstanceCount} alerts`,
       accent: 'var(--cui-gold)',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-gold) 12%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, var(--cui-gold) 7%, transparent), transparent 70%)',
     },
     {
       id: 'subtitles',
@@ -96,7 +98,7 @@
       summary: 'Manage OpenSubtitles, SubDL, Podnapisi, Bazarr, and extra registered plugins.',
       statusText: `${subtitleActiveCount} active`,
       accent: 'var(--cui-secondary)',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-secondary) 11%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, var(--cui-secondary) 7%, transparent), transparent 70%)',
     },
   ]);
 
@@ -282,6 +284,36 @@
       {#if panelId === 'dubbing'}
         <div class="integration-panel-body">
           <DubbingSettingsCard />
+          <section class="dubbing-guide-card" aria-label="Dubarr workflow guide">
+            <div class="guide-grid">
+              <div class="guide-item">
+                <h4>1. Connection &amp; webhook</h4>
+                <p>
+                  Flasharr stores only the service URL, encrypted API key, and import triggers here.
+                </p>
+              </div>
+              <div class="guide-item">
+                <h4>2. Voice &amp; GPU pipeline</h4>
+                <p>
+                  Open <strong>Dubarr Settings</strong> to manage TTS models, BYOK providers, mix
+                  balance, and VRAM guardrails.
+                </p>
+              </div>
+              <div class="guide-item">
+                <h4>3. Queue &amp; Series Bible</h4>
+                <p>
+                  Track active dubbing jobs, voice casting, and subtitle archives in the Dubbing
+                  workspace.
+                </p>
+              </div>
+            </div>
+            <div class="guide-foot">
+              <a class="guide-link" href={resolve('/dubbing')}>
+                <span>Open Dubbing workspace</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </a>
+            </div>
+          </section>
         </div>
       {:else if panelId === 'media'}
         <div class="integration-panel-body">
@@ -491,9 +523,67 @@
   .integration-panel-body {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-md);
+    gap: 16px;
     width: 100%;
     min-width: 0;
+  }
+
+  .dubbing-guide-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px 24px;
+    border-radius: var(--cui-radius-card, 8px);
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-1);
+  }
+
+  .guide-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .guide-item h4 {
+    margin: 0 0 6px;
+    font-family: var(--cui-font-heading);
+    font-size: var(--cui-text-sm);
+    font-weight: 600;
+    color: var(--cui-text-primary);
+  }
+
+  .guide-item p {
+    margin: 0;
+    font-size: var(--cui-text-xs);
+    line-height: 1.5;
+    color: var(--cui-text-secondary);
+  }
+
+  .guide-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 12px;
+    border-top: 1px solid var(--cui-line);
+  }
+
+  .guide-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--cui-text-xs);
+    font-weight: 600;
+    color: var(--cui-primary);
+    text-decoration: none;
+  }
+
+  .guide-link:hover {
+    text-decoration: underline;
+  }
+
+  @media (max-width: 960px) {
+    .guide-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   @media (max-width: 900px) {

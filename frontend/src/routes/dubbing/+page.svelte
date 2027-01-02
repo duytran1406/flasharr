@@ -504,19 +504,19 @@
       {/if}
     </div>
     <div class="dp-actions">
-      {#if configured && !viewerMode}
+      {#if configured && !viewerMode && activeSection !== 'settings'}
         <Button
           variant="secondary"
           size="sm"
           onclick={() => (dubbingStore.runtimeSettingsOpen = true)}
         >
-          <SlidersHorizontal size={15} aria-hidden="true" /> Dubarr Settings
+          <SlidersHorizontal size={14} aria-hidden="true" /> Runtime settings
         </Button>
       {/if}
-      {#if !viewerMode}
+      {#if !viewerMode && activeSection !== 'settings'}
         <Button variant="ghost" size="sm" onclick={() => (showConnectionCard = !showConnectionCard)}>
-          <Settings2 size={15} aria-hidden="true" />
-          {showConnectionCard ? 'Hide Connection' : 'Connection'}
+          <Settings2 size={14} aria-hidden="true" />
+          {showConnectionCard ? 'Hide connection' : 'Connection'}
         </Button>
       {/if}
       <Button
@@ -525,7 +525,7 @@
         loading={refreshing}
         onclick={() => void (configured ? syncNow() : loadAll(false))}
       >
-        <RefreshCw size={15} aria-hidden="true" /> Sync
+        <RefreshCw size={14} aria-hidden="true" /> Sync
       </Button>
     </div>
   </header>
@@ -727,15 +727,15 @@
           onOpenSettings={viewerMode ? undefined : () => (dubbingStore.runtimeSettingsOpen = true)}
         />
       {:else if activeSection === 'settings'}
-        <section class="bento-card dp-section" aria-label="Dubarr settings">
+        <section class="bento-card dp-section dp-settings-panel" aria-label="Dubarr settings">
           <div class="dp-section-head">
             <div>
-              <h2>Dubarr Settings</h2>
-              <p class="dp-sub">Manage server connection, API key, TTS providers, and runtime overrides.</p>
+              <h2>Dubarr connection &amp; runtime</h2>
+              <p class="dp-sub">Configure the Dubarr server URL, API credentials, voice providers, and pipeline defaults.</p>
             </div>
             {#if !viewerMode}
-              <Button variant="primary" size="sm" onclick={() => (dubbingStore.runtimeSettingsOpen = true)}>
-                <SlidersHorizontal size={14} aria-hidden="true" /> Open Runtime Settings
+              <Button variant="secondary" size="sm" onclick={() => (dubbingStore.runtimeSettingsOpen = true)}>
+                <SlidersHorizontal size={14} aria-hidden="true" /> Runtime settings
               </Button>
             {/if}
           </div>
@@ -763,12 +763,12 @@
   .dubbing-shell {
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-md);
+    gap: 12px;
     width: min(100%, 1680px);
     min-height: 0;
     box-sizing: border-box;
     margin: 0 auto;
-    padding: var(--cui-space-md) var(--cui-screen-margin) var(--cui-space-xl);
+    padding: 12px var(--cui-screen-margin) var(--cui-space-xl);
   }
 
   .dubbing-main {
@@ -782,21 +782,22 @@
   .dp-head {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--cui-space-sm) var(--cui-space-md);
-    padding-bottom: var(--cui-space-xs);
-    border-bottom: 1px solid var(--cui-line);
+    gap: 8px 12px;
+    padding: 2px 0 8px;
+    border-bottom: 1px solid color-mix(in srgb, var(--cui-line) 75%, transparent);
   }
 
   .dp-status-cluster {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--cui-space-sm);
+    flex-wrap: nowrap;
+    gap: 8px;
     min-width: 0;
-    flex: 1 1 320px;
+    flex: 1 1 auto;
+    overflow: hidden;
   }
 
   .dp-title-icon {
@@ -837,14 +838,15 @@
   .dp-counters {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
     padding: 3px 10px;
-    font-size: var(--cui-text-xs);
+    font-size: 0.7rem;
+    white-space: nowrap;
     color: var(--cui-text-secondary);
-    background: color-mix(in srgb, var(--cui-surface-2) 88%, transparent);
-    border: 1px solid var(--cui-line);
-    clip-path: var(--cui-chamfer-xs);
+    background: color-mix(in srgb, var(--cui-surface-2) 72%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-line) 80%, transparent);
+    border-radius: var(--cui-radius-md, 6px);
   }
 
   .dp-counters b {
@@ -882,9 +884,9 @@
   .dp-actions {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: var(--cui-space-xs);
+    gap: 6px;
   }
 
   .dp-setup-callout {
@@ -994,11 +996,10 @@
 
   .dp-drawer-logs small {
     display: block;
-    font-family: var(--cui-font-mono);
-    font-size: 0.68rem;
-    color: var(--cui-text-tertiary);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--cui-text-secondary);
     margin-bottom: 6px;
-    text-transform: uppercase;
   }
 
   .dp-drawer-logs ul {
@@ -1027,7 +1028,21 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
+  }
+
+  .dp-section-head h2 {
+    margin: 0;
+    font-family: var(--cui-font-heading);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--cui-text-primary);
+  }
+
+  .dp-settings-panel :global(.cui-button),
+  .dp-settings-panel :global(button) {
+    text-transform: none;
+    letter-spacing: 0.01em;
   }
 
   .dp-section-title {
@@ -1086,6 +1101,14 @@
   .mono {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 1180px) {
+    .dp-head,
+    .dp-status-cluster,
+    .dp-actions {
+      flex-wrap: wrap;
+    }
   }
 
   @media (max-width: 900px) {

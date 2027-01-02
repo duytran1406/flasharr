@@ -1,4 +1,5 @@
 <!-- Lucian UX/UI Prompt #389 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#389 -->
+<!-- Lucian UX/UI Prompt #044 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#044 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
@@ -156,82 +157,83 @@
 
 <style>
   .u389 {
-    --u389-std-h: clamp(540px, calc(100dvh - 210px), 740px);
+    --u389-std-h: clamp(560px, calc(100dvh - 196px), 780px);
     position: relative;
     display: flex;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
     height: var(--u389-h, var(--u389-std-h));
     min-width: 0;
-    min-height: 520px;
-    padding: 8px;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-lg);
-    background: var(--ux-surface-2);
-    box-shadow:
-      0 0 0 1px var(--ux-line),
-      0 24px 50px -32px var(--ux-shadow-strong);
+    min-height: 540px;
+    padding: 10px;
+    border-radius: var(--cui-radius-card, 8px);
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-0);
+    box-shadow: 0 20px 44px -28px color-mix(in srgb, #000000 72%, transparent);
     overflow: hidden;
   }
 
   .u389.fill-height {
     flex: 1;
     height: 100%;
-    min-height: 520px;
+    min-height: 540px;
   }
 
   .u389-p {
     position: relative;
     display: flex;
     flex-direction: column;
-    flex: 0 0 var(--u389-collapsed-w, 58px);
-    min-width: var(--u389-collapsed-w, 58px);
+    flex: 0 0 var(--u389-collapsed-w, 64px);
+    min-width: var(--u389-collapsed-w, 64px);
     height: 100%;
     min-height: 0;
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-md);
+    border-radius: var(--cui-radius-card, 8px);
     overflow: hidden;
-    background: var(--bg), var(--ux-surface);
+    background: var(--bg), var(--cui-surface-1);
     color: var(--ux-ink);
-    box-shadow: inset 0 0 0 1px var(--ux-line);
+    border: 1px solid var(--cui-line);
+    box-shadow: none;
     transition:
-      flex-grow 0.6s cubic-bezier(0.3, 1, 0.3, 1),
+      flex-grow 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.25s var(--ux-ease),
       box-shadow 0.3s var(--ux-ease),
-      background-color 0.3s var(--ux-ease);
+      background-color 0.25s var(--ux-ease);
   }
 
   .u389-p:not(.on) {
     background: linear-gradient(
       180deg,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 20%, var(--cui-surface-3)) 0%,
-      color-mix(in srgb, var(--cui-surface-3) 86%, var(--cui-text-primary) 14%) 52%,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 12%, var(--cui-surface-2)) 100%
+      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 10%, var(--cui-surface-1)) 0%,
+      var(--cui-surface-1) 44%,
+      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 6%, var(--cui-surface-1)) 100%
     );
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 38%, var(--cui-line-strong));
+    border-color: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 22%, var(--cui-line));
   }
 
   .u389-p:not(.on):hover {
     background: linear-gradient(
       180deg,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 28%, var(--cui-surface-3)) 0%,
-      color-mix(in srgb, var(--cui-surface-3) 82%, var(--cui-text-primary) 18%) 52%,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 16%, var(--cui-surface-2)) 100%
+      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 16%, var(--cui-surface-2)) 0%,
+      color-mix(in srgb, var(--cui-surface-2) 94%, var(--cui-surface-1)) 44%,
+      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 10%, var(--cui-surface-1)) 100%
     );
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 68%, var(--cui-line-strong));
+    border-color: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 52%, var(--cui-line));
   }
 
   .u389-p::before {
     content: '';
     position: absolute;
     inset: 0 0 auto;
-    height: 3px;
+    height: 2px;
     background: var(--u389-accent, var(--ux-accent));
-    opacity: 0.72;
+    opacity: 0.45;
     pointer-events: none;
     z-index: 3;
-    transition: opacity 0.3s var(--ux-ease);
+    transition: opacity 0.28s var(--ux-ease);
+  }
+
+  .u389-p:not(.on):hover::before {
+    opacity: 0.85;
   }
 
   .u389-p.on::before {
@@ -239,9 +241,10 @@
   }
 
   .u389-p.on {
-    flex: 1 0 var(--u389-collapsed-w, 58px);
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 42%, var(--ux-line));
+    flex: 1 0 var(--u389-collapsed-w, 64px);
+    border-color: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 38%, var(--cui-line));
+    box-shadow: 0 12px 32px -22px
+      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 35%, transparent);
   }
 
   .u389-content :global(.bento-card:hover) {
@@ -253,7 +256,7 @@
     inset: 0;
     z-index: 2;
     border: 0;
-    padding: 14px 16px;
+    padding: 16px 20px;
     background: transparent;
     color: var(--cui-text-primary);
     text-align: left;
@@ -261,29 +264,30 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 14px;
     transition:
-      background-color 0.25s var(--ux-ease),
-      color 0.25s var(--ux-ease);
+      background-color 0.2s var(--ux-ease),
+      color 0.2s var(--ux-ease);
   }
 
   .u389-trig:hover {
     color: var(--cui-text-primary);
-    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 8%, transparent);
+    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 5%, transparent);
   }
 
   .u389-trig:focus-visible {
     outline: 2px solid var(--u389-accent, var(--ux-accent));
-    outline-offset: -3px;
+    outline-offset: -2px;
   }
 
   .u389-p.on .u389-trig {
     position: relative;
     inset: auto;
     flex: none;
-    min-height: 60px;
-    padding: 12px 20px;
-    border-bottom: 1px solid var(--ux-line);
+    min-height: 70px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--cui-line);
+    background: color-mix(in srgb, var(--cui-surface-1) 85%, transparent);
     color: var(--cui-text-primary);
   }
 
@@ -292,7 +296,7 @@
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
   }
 
@@ -300,7 +304,7 @@
     position: static;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
 
@@ -309,19 +313,20 @@
     left: 50%;
     top: 16px;
     transform: translateX(-50%);
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     display: grid;
     place-items: center;
-    clip-path: var(--cui-chamfer-xs);
+    border-radius: var(--cui-radius-card, 8px);
     color: var(--u389-accent, var(--ux-accent));
-    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 18%, var(--cui-surface-2));
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 45%, transparent);
+    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 12%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 30%, var(--cui-line));
     transition:
-      transform 0.45s var(--ux-spring),
-      left 0.45s var(--ux-spring),
-      top 0.45s var(--ux-spring);
+      transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      left 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      top 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.25s var(--ux-ease),
+      border-color 0.25s var(--ux-ease);
   }
 
   .u389-ic :global(img) {
@@ -336,49 +341,40 @@
     left: auto;
     top: auto;
     transform: none;
-    width: 32px;
-    height: 32px;
+    width: 38px;
+    height: 38px;
     flex: none;
   }
 
+  /* Unified refined header for banner variant (no dot-matrix stripe slab or shouting all-caps) */
   .u389.banner-header .u389-p.on .u389-trig {
     position: relative;
     display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: 0;
-    min-height: 0;
-    padding: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 70px;
+    padding: 16px 24px;
     overflow: hidden;
-    background: transparent;
-    border-bottom: 1px solid
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 32%, var(--ux-line));
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 9%, var(--cui-surface-1)) 0%,
+      color-mix(in srgb, var(--cui-surface-1) 92%, transparent) 60%
+    );
+    border-bottom: 1px solid var(--cui-line);
   }
 
   .u389-banner-head {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 44px;
-    padding: 10px 18px;
-    overflow: hidden;
-    background: color-mix(in srgb, var(--cui-surface-1) 92%, transparent);
-    font-family: var(--cui-font-mono);
-  }
-
-  .u389-banner-head::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(
-      color-mix(in srgb, var(--cui-surface-0) 42%, transparent) 1px,
-      transparent 1px
-    );
-    background-size: 6px 6px;
-    mask-image: linear-gradient(to right, #000, transparent 70%);
-    pointer-events: none;
+    gap: 14px;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    font-family: var(--cui-font-body);
   }
 
   .u389-banner-head > * {
@@ -389,32 +385,35 @@
   .u389-banner-title-row {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 14px;
     flex: none;
   }
 
   .u389-banner-mini-ic {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 38px;
+    height: 38px;
     flex: none;
+    border-radius: var(--cui-radius-card, 8px);
     color: var(--u389-accent, var(--ux-accent));
+    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 12%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 30%, var(--cui-line));
   }
 
   .u389-banner-mini-ic :global(img) {
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     object-fit: contain;
     display: block;
   }
 
   .u389-banner-title {
     color: var(--cui-text-primary);
-    font-size: 0.78rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
+    font-family: var(--cui-font-heading);
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
     white-space: nowrap;
   }
 
@@ -423,79 +422,13 @@
     min-width: 0;
     font-family: var(--cui-font-body);
     font-size: var(--cui-text-xs);
-    color: var(--ux-ink-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--cui-text-secondary);
+    line-height: 1.4;
+    white-space: normal;
   }
 
   .u389-banner-hero {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 56px;
-    width: 100%;
-    overflow: hidden;
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 20%, transparent),
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 7%, transparent) 52%,
-      color-mix(in srgb, var(--cui-surface-0) 78%, transparent)
-    );
-  }
-
-  .u389-banner-dots {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(
-      color-mix(in srgb, var(--cui-surface-0) 42%, transparent) 1px,
-      transparent 1px
-    );
-    background-size: 6px 6px;
-    pointer-events: none;
-  }
-
-  .u389-banner-ring {
-    position: relative;
-    z-index: 1;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    color: var(--u389-accent, var(--ux-accent));
-    background: radial-gradient(
-      circle,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 28%, transparent) 0%,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 8%, transparent) 58%,
-      transparent 76%
-    );
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 42%, transparent),
-      0 0 24px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 36%, transparent);
-  }
-
-  .u389-banner-ring :global(img) {
-    width: 28px;
-    height: 28px;
-    object-fit: contain;
-    display: block;
-    filter: drop-shadow(
-        0 0 10px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 68%, transparent)
-      )
-      drop-shadow(
-        0 0 20px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 32%, transparent)
-      );
-  }
-
-  .u389-banner-ring :global(svg) {
-    filter: drop-shadow(
-        0 0 10px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 68%, transparent)
-      )
-      drop-shadow(
-        0 0 20px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 32%, transparent)
-      );
+    display: none;
   }
 
   .u389.banner-header .u389-p.on .u389-st {
@@ -505,17 +438,18 @@
 
   .u389.wide-collapsed .u389-p:not(.on) .u389-trig {
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
     align-items: center;
     text-align: center;
     gap: 14px;
-    padding: 24px 16px;
+    padding: 28px 18px 24px;
   }
 
   .u389.wide-collapsed .u389-p:not(.on) .u389-head {
+    flex: 0 0 auto;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
   }
 
   .u389.wide-collapsed .u389-p:not(.on) .u389-head-copy {
@@ -527,27 +461,18 @@
     left: auto;
     top: auto;
     transform: none;
-    width: 58px;
-    height: 58px;
-    border-radius: 50%;
-    clip-path: none;
-    background: radial-gradient(
-      circle,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 28%, transparent) 0%,
-      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 8%, transparent) 58%,
-      transparent 76%
-    );
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 42%, transparent),
-      0 0 22px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 32%, transparent);
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 12%, var(--cui-surface-2));
+    border: 1px solid color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 32%, var(--cui-line));
+    box-shadow: 0 8px 24px -14px
+      color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 60%, transparent);
   }
 
   .u389.wide-collapsed .u389-p:not(.on) .u389-ic :global(img) {
-    width: 38px;
-    height: 38px;
-    filter: drop-shadow(
-      0 0 10px color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 62%, transparent)
-    );
+    width: 30px;
+    height: 30px;
   }
 
   .u389.wide-collapsed .u389-p:not(.on) .u389-lb {
@@ -560,32 +485,41 @@
     text-wrap: balance;
     max-width: 16ch;
     font-size: 0.9375rem;
-    line-height: 1.28;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--cui-text-primary);
+    text-shadow: none;
   }
 
   .u389.wide-collapsed .u389-p:not(.on) .u389-st {
     display: inline-flex;
     align-items: center;
+    margin-top: auto;
   }
 
   .u389-lb {
     position: absolute;
     left: 50%;
-    bottom: 20px;
+    bottom: 24px;
     white-space: nowrap;
     font-family: var(--cui-font-heading);
-    font-size: 15px;
-    font-weight: 800;
-    letter-spacing: 0.02em;
-    color: var(--cui-text-primary);
-    text-shadow: 0 1px 8px var(--cui-shadow-color);
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--cui-text-secondary);
+    text-shadow: none;
     transform-origin: 0 0;
     transform: rotate(-90deg) translate(0, -50%);
     transition:
-      transform 0.5s var(--ux-spring),
-      left 0.5s var(--ux-spring),
-      bottom 0.5s var(--ux-spring),
-      font-size 0.4s var(--ux-ease);
+      transform 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+      left 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+      bottom 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+      color 0.2s var(--ux-ease),
+      font-size 0.3s var(--ux-ease);
+  }
+
+  .u389-p:not(.on):hover .u389-lb {
+    color: var(--cui-text-primary);
   }
 
   .u389-p.on .u389-lb {
@@ -593,9 +527,9 @@
     left: auto;
     bottom: auto;
     transform: none;
-    font-size: 18px;
-    font-weight: 800;
-    letter-spacing: -0.01em;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
     color: var(--cui-text-primary);
     text-shadow: none;
   }
@@ -603,11 +537,9 @@
   .u389-sub {
     display: none;
     font-size: var(--cui-text-xs);
-    color: var(--ux-ink-2);
-    line-height: 1.35;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--cui-text-secondary);
+    line-height: 1.4;
+    white-space: normal;
   }
 
   .u389-p.on .u389-sub {
@@ -617,21 +549,21 @@
   .u389-st {
     display: none;
     flex: none;
-    padding: 3px 10px;
-    border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 30%, var(--ux-line));
-    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 8%, var(--ux-surface-2));
+    padding: 4px 10px;
+    border-radius: var(--cui-radius-tag, 6px);
+    border: 1px solid color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 28%, var(--cui-line));
+    background: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 8%, var(--cui-surface-2));
     color: var(--cui-text-secondary);
-    font: 700 0.6875rem/1.25 var(--cui-font-mono);
+    font: 600 0.6875rem/1.25 var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     white-space: nowrap;
   }
 
   .u389-p.on .u389-st {
     display: inline-flex;
     align-items: center;
-    border-color: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 42%, var(--ux-line));
+    border-color: color-mix(in srgb, var(--u389-accent, var(--ux-accent)) 36%, var(--cui-line));
     color: var(--cui-text-primary);
   }
 
@@ -643,20 +575,20 @@
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
-    padding: 16px 20px 18px;
-    gap: 14px;
+    padding: 20px 24px 22px;
+    gap: 16px;
     opacity: 0;
     visibility: hidden;
-    transform: translateY(12px);
+    transform: translateY(8px);
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     pointer-events: none;
     transition:
-      opacity 0.2s var(--ux-ease),
-      transform 0.4s var(--ux-spring),
-      visibility 0.2s;
+      opacity 0.22s var(--ux-ease),
+      transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0.22s;
   }
 
   .u389-p:not(.on) .u389-ds {
@@ -672,7 +604,7 @@
     visibility: visible;
     transform: none;
     pointer-events: auto;
-    transition-delay: 0.22s;
+    transition-delay: 0.14s;
   }
 
   .u389-content {

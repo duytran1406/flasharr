@@ -256,3 +256,43 @@ mod fetch {
         assert!(error.message().contains("timed out"));
     }
 }
+
+#[cfg(test)]
+mod anti_rebind_tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    #[test]
+    fn blocked_hostnames_reject_internal_and_metadata_names() {
+        for host in [
+            "localhost",
+            "foo.localhost",
+            "nas.local",
+            "svc.internal",
+            "metadata",
+            "metadata.google.internal",
+        ] {
+            assert!(is_blocked_hostname(host), "expected blocked: {host}");
+        }
+        assert!(!is_blocked_hostname("api.torbox.app"));
+    }
+
+    #[test]
+    fn allow_origins_permits_configured_lan_but_blocks_other_private_ips() {
+        let resolver = AntiRebindResolver::new(DnsGuardPolicy::allow_hosts([
+            "192.168.1.200",
+            "192.168.1.110",
+        ]));
+        let dubarr: IpAddr = "192.168.1.200".parse().unwrap();
+        let jellyfin: IpAddr = "192.168.1.110".parse().unwrap();
+        let other_lan: IpAddr = "192.168.1.50".parse().unwrap();
+        let cgnat: IpAddr = "100.64.0.10".parse().unwrap();
+        let mapped: IpAddr = "::ffff:127.0.0.1".parse().unwrap();
+
+        assert!(resolver.check_host_ip("192.168.1.200", dubarr).is_ok());
+        assert!(resolver.check_host_ip("192.168.1.110", jellyfin).is_ok());
+        assert!(resolver.check_host_ip("192.168.1.50", other_lan).is_err());
+        assert!(resolver.check_host_ip("100.64.0.10", cgnat).is_err());
+        assert!(resolver.check_host_ip("::ffff:127.0.0.1", mapped).is_err());
+    }
+}

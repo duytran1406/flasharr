@@ -58,7 +58,7 @@ pub use repos::{
     PluginInstanceRepo, SaveOutcome, SessionRecord, SessionRepo, SettingsRepo, UserRecord,
     UserRepo, UserRole,
 };
-pub use resolver::{DirectLink, LinkResolver, ResolveOutcome};
+pub use resolver::{DirectLink, DirectLinkKind, LinkResolver, ResolveOutcome};
 pub use search::{RawCandidate, SearchCaps, SearchQuery, SearchSource};
 pub use secrets::{Secret, SecretStore};
 pub use subtitles::{

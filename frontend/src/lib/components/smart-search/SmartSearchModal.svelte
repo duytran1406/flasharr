@@ -256,8 +256,8 @@
     manualDownload = false;
     downloadFile = file;
     downloadModal = providerModal(file);
-    downloadTmdb = file?._episodeContext
-      ? withEpisodeTarget(tmdbMetadata() || {}, file._episodeContext)
+    downloadTmdb = file._grabTarget
+      ? withEpisodeTarget(tmdbMetadata() || {}, file._grabTarget)
       : null;
   }
 
@@ -378,18 +378,14 @@
     const candidate = file?.download_ref;
     if (!candidate) throw new Error('No candidate reference for this result');
     const tmdbIdNum = Number(ui.smartSearchData?.tmdbId || 0);
-    const epCtx = file?._episodeContext as { season: number; episode: number } | undefined;
-    const targetOverride: TargetDto | undefined =
-      epCtx && epCtx.season > 0 && epCtx.episode > 0
-        ? { kind: 'episode', season: epCtx.season, episode: epCtx.episode }
-        : undefined;
+    const target = file._grabTarget;
     let selectedFiles: string[] | undefined;
-    if (epCtx && Array.isArray(file?.packFiles) && file.packFiles.length > 0) {
+    if (target?.kind === 'episode' && file.packFiles?.length) {
       const matched = file.packFiles.filter(
         (pf) =>
-          (pf.season == null || pf.season === epCtx.season) &&
+          (pf.season == null || pf.season === target.season) &&
           Array.isArray(pf.episodes) &&
-          pf.episodes.includes(epCtx.episode),
+          pf.episodes.includes(target.episode),
       );
       if (matched.length > 0) {
         selectedFiles = matched
@@ -398,7 +394,7 @@
       }
     }
     await search.grab(candidate, {
-      ...(targetOverride ? { target: targetOverride } : {}),
+      target,
       ...(selectedFiles?.length ? { selected_files: selectedFiles } : {}),
     });
     const status = search.grabbed[candidate];

@@ -17,7 +17,7 @@ use crate::{
         acquisition::{AcquisitionService, CreateOutcome, NewAcquisition},
         embedded_arr::{profiles::SourceTier, store_port::CatalogFile},
         registry::Registry,
-        search::{candidate_from_raw, group::parse_release, SearchIntent},
+        search::{candidate_from_raw, candidate_from_raw_for_source, group::parse_release, SearchIntent},
         subtitles::{EnsureSubtitlesOptions, SubtitleService},
     },
     domain::{
@@ -429,7 +429,8 @@ impl PortSearchExecutor {
             if skip_fshare_catalog && sid == self.catalog_source_id {
                 continue;
             }
-            let Some(query) = intent.query_for(&source.capabilities()) else {
+            let caps = source.capabilities();
+            let Some(query) = intent.query_for(&caps) else {
                 continue;
             };
             let raw_list =
@@ -445,9 +446,14 @@ impl PortSearchExecutor {
                     }
                 };
             for raw in raw_list {
-                if let Some(cand) =
-                    candidate_from_raw(&raw, &sid, self.next_candidate_id()?, intent)
-                {
+                if let Some(cand) = candidate_from_raw_for_source(
+                    &raw,
+                    &sid,
+                    self.next_candidate_id()?,
+                    intent,
+                    Some(query.target),
+                    caps.needs_external_ids,
+                ) {
                     out.push(cand);
                 }
             }

@@ -522,6 +522,23 @@ async fn dedupe_allows_different_episodes_from_same_pack_and_blocks_overlaps() {
     let CreateOutcome::Created(s1) = s1 else {
         panic!("expected Created for s1");
     };
+    let s3_request = NewAcquisition {
+        locator: locator.clone(),
+        target: Some(Target::Season { season: 3 }),
+        ..request(LINK)
+    };
+    let CreateOutcome::Created(s3) = harness.service.create(s3_request.clone()).await.unwrap()
+    else {
+        panic!("season 3 must not replace season 1");
+    };
+    assert_ne!(s1.id, s3.id);
+    assert_eq!(
+        harness.get(&s1.id).await.target,
+        Some(Target::Season { season: 1 })
+    );
+    assert_eq!(harness.get(&s3.id).await.target, s3_request.target);
+    assert!(matches!(harness.service.create(s3_request).await.unwrap(),
+        CreateOutcome::Duplicate(existing) if existing.id == s3.id));
     let ep3 = harness
         .service
         .create(NewAcquisition {

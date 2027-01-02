@@ -68,6 +68,12 @@ export function sourceBadge(
     case 'p2p':
     case 'bittorrent':
       return { tone: 'warning', label: 'TORRENT' };
+    case 'hls_stream':
+    case 'hls':
+      return { tone: 'accent', label: 'HLS STREAM' };
+    case 'stream':
+    case 'direct_stream':
+      return { tone: 'info', label: 'STREAM' };
     case 'http':
     case 'direct':
     case 'direct_http':

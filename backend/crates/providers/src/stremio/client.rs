@@ -29,7 +29,7 @@ use crate::common::net_guard::is_disallowed_ip;
 
 const BODY_CAP: usize = 1024 * 1024;
 const CLIENT_CACHE_CAP: usize = 32;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Identifies one pinned client by host, port and addresses.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]

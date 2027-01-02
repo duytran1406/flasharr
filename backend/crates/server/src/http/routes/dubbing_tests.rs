@@ -87,6 +87,21 @@ impl DubbingClient for MockDubarrClient {
         path_and_query: &str,
     ) -> Result<DubbingBinaryResponse, CoreError> {
         *self.last_bearer.lock().unwrap() = Some(api_key.expose().to_owned());
+        let status = *self.next_status.lock().unwrap();
+        if path_and_query.ends_with(".srt") {
+            if status == 404 {
+                return Ok(DubbingBinaryResponse {
+                    status: 404,
+                    content_type: "application/json".to_owned(),
+                    bytes: br#"{"detail":"Archived VI SRT not found"}"#.to_vec(),
+                });
+            }
+            return Ok(DubbingBinaryResponse {
+                status,
+                content_type: "application/x-subrip; charset=utf-8".to_owned(),
+                bytes: b"1\n00:00:00,000 --> 00:00:01,000\nXin chao\n".to_vec(),
+            });
+        }
         if path_and_query.ends_with(".wav") {
             return Ok(DubbingBinaryResponse {
                 status: 200,
@@ -1981,4 +1996,118 @@ async fn v80_queue_reorder_proxies_and_validates_ids() {
     assert_eq!(parsed["method"], "Post");
     assert_eq!(parsed["path"], "/api/v1/batches/b1/jobs/reorder");
     assert_eq!(parsed["received"]["job_ids"], json!(["j3", "j1", "j2"]));
+}
+
+#[tokio::test]
+async fn v82_title_subtitle_archive_evolve_approve_and_generate_routes_proxy_correctly() {
+    let (state, client) = build_state();
+    let cookie = format!("{SESSION_COOKIE}=ok");
+    let secret = "dubarr-v82-secret-token";
+
+    let (cfg_status, _) = send(
+        &state,
+        Method::PUT,
+        "/api/dubbing/settings",
+        Some(&cookie),
+        Some(json!({
+            "enabled": true,
+            "url": "http://192.168.1.200:8787",
+            "api_key": secret
+        })),
+    )
+    .await;
+    assert_eq!(cfg_status, StatusCode::OK);
+
+    // 1. POST /api/dubbing/titles/:scope_key/evolve
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::POST,
+        "/api/dubbing/titles/tmdb:tv:42/evolve",
+        Some(&cookie),
+        Some(json!({ "use_flasharr": true, "max_episodes": 12 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Post");
+    assert_eq!(parsed["path"], "/api/v1/titles/tmdb:tv:42/evolve");
+    assert_eq!(parsed["received"]["max_episodes"], 12);
+
+    // 2. GET /api/dubbing/titles/:scope_key/subtitles?lang=vi&origin=dub_generated
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::GET,
+        "/api/dubbing/titles/tmdb:tv:42/subtitles?lang=vi&origin=dub_generated",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Get");
+    assert_eq!(
+        parsed["path"],
+        "/api/v1/titles/tmdb:tv:42/subtitles?lang=vi&origin=dub_generated"
+    );
+
+    // 3. PATCH /api/dubbing/titles/:scope_key/subtitles/:entry_id/approve
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::PATCH,
+        "/api/dubbing/titles/tmdb:tv:42/subtitles/7/approve",
+        Some(&cookie),
+        Some(json!({ "approved": true, "evolve_now": false })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Patch");
+    assert_eq!(
+        parsed["path"],
+        "/api/v1/titles/tmdb:tv:42/subtitles/7/approve"
+    );
+    assert_eq!(parsed["received"]["approved"], true);
+
+    // 4. POST /api/dubbing/subtitles/generate
+    let (st, _, bytes) = send_with_headers(
+        &state,
+        Method::POST,
+        "/api/dubbing/subtitles/generate",
+        Some(&cookie),
+        Some(json!({ "canonical_path": "/media/tv/show/S01E07.mkv", "target_lang": "vi", "mode": "auto" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed["method"], "Post");
+    assert_eq!(parsed["path"], "/api/v1/subtitles/generate");
+
+    // 5. GET /api/dubbing/jobs/:job_id/subtitles/vi.srt -> 200 & 404 passthrough
+    let (st, headers, bytes) = send_with_headers(
+        &state,
+        Method::GET,
+        "/api/dubbing/jobs/job-77/subtitles/vi.srt",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .starts_with("application/x-subrip"));
+    assert!(std::str::from_utf8(&bytes).unwrap().contains("Xin chao"));
+
+    *client.next_status.lock().unwrap() = 404;
+    let (st, _, _) = send_with_headers(
+        &state,
+        Method::GET,
+        "/api/dubbing/jobs/job-missing/subtitles/vi.srt",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert_eq!(client.last_bearer.lock().unwrap().as_deref(), Some(secret));
 }

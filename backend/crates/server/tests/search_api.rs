@@ -258,6 +258,47 @@ async fn session_nobody_subscribes_to_is_cancelled_after_grace_period() {
 }
 
 #[tokio::test]
+async fn page_reload_keeps_a_subscribed_search_alive_across_the_grace_period() {
+    let (state, addr) = state_and_server().await;
+    let source = Arc::new(FakeSearchSource::new(SourceId::new("slow-reload").unwrap()));
+    source.set_delay(Some(Duration::from_secs(30)));
+    let service = SearchService::new(
+        vec![source.clone()],
+        Vec::new(),
+        Arc::clone(&state.events),
+        Arc::new(SequentialIds::new("reload")),
+    );
+    let state = state.with_searches(Arc::new(service));
+    let (status, first) = call(&state, Method::POST, "/api/searches", Some(movie_query())).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mut socket = connect_ws(addr).await;
+    send_json(
+        &mut socket,
+        json!({"type":"subscribe", "topic":first["topic"]}),
+    )
+    .await;
+    assert_eq!(recv_json(&mut socket).await["type"], "subscribed");
+    socket.close(None).await.unwrap();
+
+    // The browser has lost its local state and the original socket.
+    sleep(Duration::from_secs(11)).await;
+    let (status, resumed) = call(&state, Method::POST, "/api/searches", Some(movie_query())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resumed["id"], first["id"]);
+    assert_eq!(resumed["resumed"], true);
+    assert_eq!(source.calls.count(), 1);
+    let path = format!("/api/searches/{}", first["id"].as_str().unwrap());
+    assert_eq!(
+        call(&state, Method::DELETE, &path, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&state, Method::GET, &path, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
     use flasharr_core::{
         app::acquisition::{
@@ -503,6 +544,21 @@ async fn grab_correlates_movie_collections_and_tv_series_episode_targets() {
     )
     .await;
     let tv_cand = tv_snap["rows"][0]["candidates"][0].as_str().unwrap();
+
+    for invalid in [
+        json!({ "candidate": tv_cand, "target": { "kind": "season", "season": 3 } }),
+        json!({ "candidate": tv_cand, "selected_files": ["Season 3/E03.mkv"] }),
+    ] {
+        let (status, error) = call(
+            &state,
+            Method::POST,
+            &format!("/api/searches/{tv_sid}/grab"),
+            Some(invalid),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(series.add_calls.count(), 0);
+    }
 
     let (tv_grab_status, tv_grabbed) = call(
         &state,

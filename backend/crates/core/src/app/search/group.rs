@@ -19,13 +19,14 @@ use crate::{
         locator::Locator,
         media::Target,
         release::{
+            file_select::{explicit_season_in_path, parse_episode_coordinates},
             score::{
                 episode_candidate_valid, is_archive, movie_candidate_valid, season_candidate_valid,
             },
             smart_parse, CacheState, Coverage, MediaType, ParsedMedia, Release, ReleaseCandidate,
             ReleaseIdentity, Resolution,
         },
-        search::{PackFileInfo, SearchRow},
+        search::{DeliveryKind, PackFileInfo, SearchRow},
     },
     ports::RawCandidate,
 };
@@ -66,14 +67,97 @@ pub fn candidate_from_raw_for_target(
     intent: &SearchIntent,
     query_target: Option<Target>,
 ) -> Option<ReleaseCandidate> {
+    candidate_from_raw_for_source(raw, source, id, intent, query_target, false)
+}
+
+/// Same as [`candidate_from_raw_for_target`], with `id_matched` indicating
+/// whether the source was queried using a canonical external ID (such as a
+/// Stremio addon queried with `tt6356032:3:1`).
+///
+/// ID-matched sources trust the addon's series/season/episode mapping even when
+/// anime fansub filenames omit `SxxEyy` or use romaji/original titles, while
+/// still rejecting archives and filenames that explicitly claim a different
+/// season or episode.
+pub fn candidate_from_raw_for_source(
+    raw: &RawCandidate,
+    source: &SourceId,
+    id: CandidateId,
+    intent: &SearchIntent,
+    query_target: Option<Target>,
+    id_matched: bool,
+) -> Option<ReleaseCandidate> {
     let name = release_name(raw);
-    if is_archive(&name) || !answers_intent(&name, intent) {
+    if is_archive(&name) {
         return None;
     }
+    let effective_target = query_target.unwrap_or(intent.target);
+    if id_matched {
+        if !id_matched_answers_target(&name, effective_target) {
+            return None;
+        }
+    } else if !answers_intent(&name, intent) {
+        return None;
+    }
+    let target_season = match effective_target {
+        Target::Season { season } | Target::Episode { season, .. } => Some(season),
+        Target::Movie => None,
+    };
     let mut release = parse_release(&name, raw.size_bytes);
     if intent.target == Target::Movie {
         release.coverage = Coverage::Movie;
-    } else if matches!(raw.locator, Locator::HostedFile { .. })
+    } else if id_matched {
+        match effective_target {
+            Target::Episode { season, episode } => {
+                if let Some((Some(s), eps)) = parse_episode_coordinates(&name) {
+                    if s == season && !eps.is_empty() {
+                        release.coverage = Coverage::Episodes {
+                            season,
+                            episodes: eps,
+                        };
+                    } else {
+                        release.coverage = Coverage::Episodes {
+                            season,
+                            episodes: vec![episode],
+                        };
+                    }
+                } else if matches!(raw.locator, Locator::HostedFile { .. } | Locator::Stream { .. }) {
+                    release.coverage = Coverage::Episodes {
+                        season,
+                        episodes: vec![episode],
+                    };
+                } else if matches!(release.coverage, Coverage::SeasonPack { season: s } if s == season)
+                {
+                    // Keep verified/matching season pack coverage for torrent locators.
+                } else {
+                    // Prevent smart_parse from fabricating season=1 on season-less anime files.
+                    release.coverage = Coverage::Episodes {
+                        season,
+                        episodes: vec![episode],
+                    };
+                }
+            }
+            Target::Season { season } => {
+                if matches!(raw.locator, Locator::HostedFile { .. } | Locator::Stream { .. })
+                    && matches!(release.coverage, Coverage::SeasonPack { .. })
+                {
+                    release.coverage = Coverage::Unknown;
+                } else if matches!(release.coverage, Coverage::Episodes { season: s, .. } if s != season)
+                {
+                    if let Some((None, eps)) = parse_episode_coordinates(&name) {
+                        if !eps.is_empty() {
+                            release.coverage = Coverage::Episodes {
+                                season,
+                                episodes: eps,
+                            };
+                        }
+                    }
+                }
+            }
+            Target::Movie => {
+                release.coverage = Coverage::Movie;
+            }
+        }
+    } else if matches!(raw.locator, Locator::HostedFile { .. } | Locator::Stream { .. })
         && matches!(release.coverage, Coverage::SeasonPack { .. })
     {
         release.coverage = match query_target {
@@ -83,8 +167,9 @@ pub fn candidate_from_raw_for_target(
             },
             _ => Coverage::Unknown,
         };
-    } else if !raw.files.is_empty() {
-        if let Some(verified) = coverage_from_pack_files(&raw.files) {
+    }
+    if !raw.files.is_empty() {
+        if let Some(verified) = coverage_from_pack_files_for_season(&raw.files, target_season) {
             if should_upgrade_coverage(&release.coverage, &verified) {
                 release.coverage = verified;
             }
@@ -100,6 +185,31 @@ pub fn candidate_from_raw_for_target(
         cache: raw.cache_hint.clone().unwrap_or(CacheState::Unknown),
         files: raw.files.clone(),
     })
+}
+
+/// Checks whether a candidate returned by an external-ID-matched source is
+/// compatible with `target`, rejecting only explicit wrong-season or
+/// wrong-episode markers.
+fn id_matched_answers_target(name: &str, target: Target) -> bool {
+    match target {
+        Target::Movie => true,
+        Target::Episode { season, episode } => {
+            if let Some(explicit_season) = explicit_season_in_path(name) {
+                if explicit_season != season {
+                    return false;
+                }
+            }
+            if let Some((Some(s), eps)) = parse_episode_coordinates(name) {
+                if s == season && !eps.is_empty() && !eps.contains(&episode) {
+                    return false;
+                }
+            }
+            true
+        }
+        Target::Season { season } => {
+            explicit_season_in_path(name).is_none_or(|explicit_season| explicit_season == season)
+        }
+    }
 }
 
 /// The name to parse: the file name when the source gave one, else the
@@ -164,8 +274,42 @@ impl CandidateGroup {
     fn merge(&mut self, candidate: ReleaseCandidate) {
         self.quality = self.quality.max(quality_of(&candidate.release.name));
         self.seeders = self.seeders.max(candidate.seeders);
-        if should_upgrade_coverage(&self.coverage, &candidate.release.coverage) {
-            self.coverage = candidate.release.coverage.clone();
+        match (&mut self.coverage, &candidate.release.coverage) {
+            (
+                Coverage::Episodes {
+                    season: s1,
+                    episodes: e1,
+                },
+                Coverage::Episodes {
+                    season: s2,
+                    episodes: e2,
+                },
+            ) => {
+                if *s1 == *s2 {
+                    e1.extend(e2.iter().copied());
+                    e1.sort_unstable();
+                    e1.dedup();
+                } else {
+                    let mut seasons = vec![*s1, *s2];
+                    seasons.sort_unstable();
+                    seasons.dedup();
+                    self.coverage = Coverage::MultiSeason { seasons };
+                }
+            }
+            (
+                Coverage::MultiSeason { seasons },
+                Coverage::Episodes { season, .. } | Coverage::SeasonPack { season },
+            ) => {
+                if !seasons.contains(season) {
+                    seasons.push(*season);
+                    seasons.sort_unstable();
+                }
+            }
+            _ => {
+                if should_upgrade_coverage(&self.coverage, &candidate.release.coverage) {
+                    self.coverage = candidate.release.coverage.clone();
+                }
+            }
         }
         self.candidates.push(candidate);
     }
@@ -180,6 +324,14 @@ impl CandidateGroup {
         self.candidates
             .iter()
             .any(|candidate| matches!(candidate.cache, CacheState::Cached { .. }))
+    }
+
+    /// The same verified manifest must be used for display and for grab selection.
+    pub(super) fn manifest(&self) -> &[PackFileInfo] {
+        self.candidates
+            .iter()
+            .max_by_key(|candidate| candidate.files.len())
+            .map_or(&[], |candidate| candidate.files.as_slice())
     }
 
     /// The row the browser shows for this group.
@@ -220,12 +372,8 @@ impl CandidateGroup {
             &Blocklist::default(),
             None,
         ));
-        let files = self
-            .candidates
-            .iter()
-            .max_by_key(|candidate| candidate.files.len())
-            .map(|candidate| candidate.files.clone())
-            .unwrap_or_default();
+        let delivery_kind = Some(delivery_kind_of(best_offer, &cache));
+        let files = self.manifest().to_vec();
         Some(SearchRow {
             id: lead.id.clone(),
             name: lead.release.name.clone(),
@@ -246,6 +394,7 @@ impl CandidateGroup {
                 .collect(),
             verdict,
             files,
+            delivery_kind,
         })
     }
 }
@@ -310,10 +459,21 @@ impl GroupSet {
         id: &CandidateId,
         files: &[PackFileInfo],
     ) -> Option<ReleaseIdentity> {
+        self.set_files_for_season(id, files, None)
+    }
+
+    /// Attaches verified pack files to one candidate wherever it is held,
+    /// using `fallback_season` for season-less anime manifests.
+    pub fn set_files_for_season(
+        &mut self,
+        id: &CandidateId,
+        files: &[PackFileInfo],
+        fallback_season: Option<u32>,
+    ) -> Option<ReleaseIdentity> {
         if files.is_empty() {
             return None;
         }
-        let verified = coverage_from_pack_files(files);
+        let verified = coverage_from_pack_files_for_season(files, fallback_season);
         for (identity, group) in self.groups.iter_mut() {
             let mut changed = false;
             for candidate in group.candidates.iter_mut() {
@@ -385,11 +545,21 @@ fn coverage_from(parsed: &ParsedMedia) -> Coverage {
 
 /// Derives verified [`Coverage`] from a Debrid manifest's primary media files.
 pub fn coverage_from_pack_files(files: &[PackFileInfo]) -> Option<Coverage> {
+    coverage_from_pack_files_for_season(files, None)
+}
+
+/// Derives verified [`Coverage`] from a Debrid manifest's primary media files,
+/// applying `fallback_season` when an entry carries episode numbers without an
+/// explicit season (common in anime batches such as `[Erai-raws] ... - 01.mkv`).
+pub fn coverage_from_pack_files_for_season(
+    files: &[PackFileInfo],
+    fallback_season: Option<u32>,
+) -> Option<Coverage> {
     use std::collections::{BTreeMap, BTreeSet};
 
     let mut by_season: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
     for file in files {
-        let Some(season) = file.season else {
+        let Some(season) = file.season.or(fallback_season) else {
             continue;
         };
         let entry = by_season.entry(season).or_default();
@@ -449,3 +619,18 @@ fn resolution_class(value: &str) -> Resolution {
 #[cfg(test)]
 #[path = "group_tests.rs"]
 mod tests;
+
+fn delivery_kind_of(best_offer: &ReleaseCandidate, cache: &CacheState) -> DeliveryKind {
+    if matches!(cache, CacheState::Cached { .. })
+        && !matches!(best_offer.locator, Locator::Stream { is_hls: true, .. })
+    {
+        return DeliveryKind::DebridCached;
+    }
+    match &best_offer.locator {
+        Locator::Stream { is_hls: true, .. } => DeliveryKind::HlsStream,
+        Locator::Stream { .. } => DeliveryKind::DirectStream,
+        Locator::HostedFile { .. } | Locator::HostedFolder { .. } => DeliveryKind::HostedFile,
+        Locator::DebridItem { .. } => DeliveryKind::DebridCached,
+        Locator::Torrent { .. } => DeliveryKind::Torrent,
+    }
+}

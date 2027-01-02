@@ -42,6 +42,9 @@ pub struct Transfer<'a> {
 /// Fetches the rest of `file`. `Ok` when the final file is in place.
 pub async fn attempt(ctx: &Transfer<'_>, file: &Arc<FileTarget>) -> Result<(), Failure> {
     let link = file.link();
+    if link.stream_kind == flasharr_core::ports::DirectLinkKind::Hls {
+        return crate::hls::attempt(ctx, file).await;
+    }
     let provider_size = link.size_bytes;
 
     // Mode gate (ADR-0018), before the legacy completeness check: a
@@ -110,7 +113,12 @@ pub async fn attempt(ctx: &Transfer<'_>, file: &Arc<FileTarget>) -> Result<(), F
         return resume::finalize(file, existing).await;
     }
 
-    let mut request = ctx.http.get(link.url.expose());
+    let mut request = crate::headers::apply_link_headers(
+        ctx.http.get(link.url.expose()),
+        link.url.expose(),
+        link.url.expose(),
+        &link.headers,
+    );
     if existing > 0 {
         request = request.header(header::RANGE, format!("bytes={existing}-"));
     }

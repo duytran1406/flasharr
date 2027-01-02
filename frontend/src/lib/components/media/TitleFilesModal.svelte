@@ -60,6 +60,7 @@
     {tmdbId}
     bind:mode={activeMode}
     inModal
+    onCloseParentModal={onClose}
     {onChooseRelease}
     {onFilesChanged}
   />

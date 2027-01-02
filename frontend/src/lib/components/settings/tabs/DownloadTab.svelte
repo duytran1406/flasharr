@@ -538,14 +538,17 @@
           <div class="kpi-box">
             <small>Concurrent</small>
             <b class="mono">{savedConcurrency}</b>
+            <span class="kpi-hint">Parallel files</span>
           </div>
           <div class="kpi-box">
             <small>Segments / File</small>
             <b class="mono">{savedSegments}</b>
+            <span class="kpi-hint">Byte-range workers</span>
           </div>
           <div class="kpi-box">
             <small>Tail Reassign</small>
             <b class="mono">{savedReassign} <span class="kpi-unit">KiB</span></b>
+            <span class="kpi-hint">Chunk split floor</span>
           </div>
         </div>
 
@@ -554,13 +557,12 @@
             {savedDownloadPath || '/downloads'}
           </span>
           <Button
-            variant="primary"
-            accent="var(--cui-primary)"
+            variant="secondary"
             size="sm"
             aria-label="Configure HTTP & VIP Segmented Engine"
             onclick={openHttpModal}
           >
-            Configure HTTP Engine
+            Configure HTTP engine
           </Button>
         </div>
       </div>
@@ -581,9 +583,7 @@
             </span>
             <div>
               <h2 id="torrent-engine-title">BitTorrent &amp; Seeding Engine</h2>
-              <p class="engine-sub">
-                Instant library import with seeding-safe background ratio caps
-              </p>
+              <p class="engine-sub">Instant import with background ratio &amp; time caps</p>
             </div>
           </div>
           <Badge tone="secondary" size="xs">{savedSeedingPresetLabel}</Badge>
@@ -595,16 +595,19 @@
             <b class="mono">
               {Number(savedSeedRatioLimit) === 0 ? '0×' : `${savedSeedRatioLimit}×`}
             </b>
+            <span class="kpi-hint">Upload stop goal</span>
           </div>
           <div class="kpi-box">
             <small>Max Seed Time</small>
             <b class="mono">
               {savedSeedTimeMinutes === 0 ? 'No cap' : `${savedSeedTimeMinutes}m`}
             </b>
+            <span class="kpi-hint">Per torrent limit</span>
           </div>
           <div class="kpi-box">
             <small>Staging Copy</small>
             <b class="mono">{savedCleanupStaging ? 'Auto-clean' : 'Keep'}</b>
+            <span class="kpi-hint">After seed stops</span>
           </div>
         </div>
 
@@ -615,8 +618,7 @@
               : 'Seeds quietly until ratio or time cap finishes'}
           </span>
           <Button
-            variant="primary"
-            accent="var(--cui-secondary)"
+            variant="secondary"
             size="sm"
             aria-label="Configure BitTorrent & Seeding Engine"
             onclick={openTorrentModal}
@@ -692,13 +694,12 @@
             : 'Shared-mount hardlinks recommended for seeding safety'}
         </span>
         <Button
-          variant="primary"
-          accent="var(--cui-gold)"
+          variant="secondary"
           size="sm"
           aria-label="Configure Download staging & File Placement Strategy"
           onclick={openFoldersModal}
         >
-          Configure Paths &amp; Mode
+          Configure paths &amp; mode
         </Button>
       </div>
     </div>
@@ -1088,12 +1089,13 @@
     align-items: stretch;
   }
 
-  /* Lucian #228 cursor-lit glowing chamfered border wrapper */
+  /* Lucian #228 cursor-lit glowing border wrapper (clean monotonic 8px radius) */
   .u228-c {
     position: relative;
-    padding: 1.5px;
-    clip-path: var(--cui-chamfer-md);
-    background: color-mix(in srgb, var(--spot-a, var(--cui-primary)) 22%, var(--cui-line));
+    padding: 1px;
+    border-radius: var(--cui-radius-card, 8px);
+    background: color-mix(in srgb, var(--spot-a, var(--cui-primary)) 18%, var(--cui-line));
+    overflow: hidden;
   }
 
   .u228-c::before {
@@ -1102,9 +1104,9 @@
     inset: 0;
     opacity: var(--o, 0);
     background: radial-gradient(
-      260px circle at var(--cx, -500px) var(--cy, -500px),
-      color-mix(in srgb, var(--spot-a, var(--cui-primary)) 92%, transparent) 0%,
-      color-mix(in srgb, var(--spot-b, var(--cui-info)) 48%, transparent) 42%,
+      280px circle at var(--cx, -500px) var(--cy, -500px),
+      color-mix(in srgb, var(--spot-a, var(--cui-primary)) 75%, transparent) 0%,
+      color-mix(in srgb, var(--spot-b, var(--cui-info)) 34%, transparent) 44%,
       transparent 72%
     );
     pointer-events: none;
@@ -1114,8 +1116,8 @@
     position: relative;
     z-index: 1;
     height: 100%;
-    clip-path: var(--cui-chamfer-md);
-    background: color-mix(in srgb, var(--cui-surface-2) 94%, transparent);
+    border-radius: calc(var(--cui-radius-card, 8px) - 1px);
+    background: var(--cui-surface-1);
     overflow: hidden;
   }
 
@@ -1125,9 +1127,9 @@
     inset: 0;
     opacity: var(--o, 0);
     background: radial-gradient(
-      340px circle at var(--cx, -500px) var(--cy, -500px),
-      color-mix(in srgb, var(--spot-a, var(--cui-primary)) 10%, transparent),
-      transparent 62%
+      360px circle at var(--cx, -500px) var(--cy, -500px),
+      color-mix(in srgb, var(--spot-a, var(--cui-primary)) 7%, transparent),
+      transparent 64%
     );
     pointer-events: none;
   }
@@ -1136,8 +1138,8 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: var(--cui-space-md);
-    padding: 20px;
+    gap: 18px;
+    padding: 22px 24px;
     box-sizing: border-box;
   }
 
@@ -1150,7 +1152,7 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: var(--cui-space-sm);
   }
 
@@ -1167,31 +1169,35 @@
     width: 38px;
     height: 38px;
     flex: none;
-    clip-path: var(--cui-chamfer-xs);
+    border-radius: var(--cui-radius-card, 8px);
     border: 1px solid var(--cui-line);
-    background: var(--cui-surface-1);
+    background: var(--cui-surface-2);
   }
 
   .engine-icon.cyan {
     color: var(--cui-primary);
-    border-color: color-mix(in srgb, var(--cui-primary) 42%, var(--cui-line));
+    border-color: color-mix(in srgb, var(--cui-primary) 32%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-primary) 8%, var(--cui-surface-2));
   }
 
   .engine-icon.mint {
     color: var(--cui-secondary);
-    border-color: color-mix(in srgb, var(--cui-secondary) 42%, var(--cui-line));
+    border-color: color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2));
   }
 
   .engine-icon.gold {
     color: var(--cui-gold);
-    border-color: color-mix(in srgb, var(--cui-gold) 42%, var(--cui-line));
+    border-color: color-mix(in srgb, var(--cui-gold) 32%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-gold) 8%, var(--cui-surface-2));
   }
 
   .engine-title-wrap h2 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-base);
-    font-weight: 800;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
     color: var(--cui-text-primary);
   }
 
@@ -1205,30 +1211,39 @@
   .kpi-trio {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--cui-space-xs);
+    gap: 10px;
   }
 
   .kpi-box {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 12px 14px;
+    gap: 4px;
+    padding: 13px 14px;
     border: 1px solid var(--cui-line);
-    clip-path: var(--cui-chamfer-xs);
-    background: color-mix(in srgb, var(--cui-surface-1) 86%, transparent);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-2);
+    min-width: 0;
   }
 
   .kpi-box small {
     color: var(--cui-text-tertiary);
     font: 600 var(--cui-text-xs)/1.2 var(--cui-font-body);
+    white-space: nowrap;
   }
 
   .kpi-box b {
     color: var(--cui-text-primary);
-    font-size: var(--cui-text-xl);
-    font-weight: 800;
+    font-size: 1.1875rem;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
-    line-height: 1.1;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .kpi-hint {
+    color: var(--cui-text-tertiary);
+    font-size: 11px;
+    line-height: 1.3;
   }
 
   .kpi-unit {
@@ -1241,23 +1256,25 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--cui-space-sm);
+    justify-content: flex-end;
+    gap: 10px;
+    flex: none;
   }
 
   .placement-path-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--cui-space-xs);
+    gap: 10px;
   }
 
   .path-cell {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 12px 14px;
+    padding: 14px 16px;
     border: 1px solid var(--cui-line);
-    clip-path: var(--cui-chamfer-xs);
-    background: color-mix(in srgb, var(--cui-surface-1) 86%, transparent);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-2);
     min-width: 0;
   }
 

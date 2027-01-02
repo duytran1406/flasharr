@@ -12,7 +12,8 @@
   import {
     buildSmartGrabPlan,
     collectSeasonPackCandidates,
-    grabIdentity,
+    grabKey,
+    grabSelection,
     uniqueGrabFiles,
     type QuickGrabScenario,
     type SmartGrabFile,
@@ -163,14 +164,7 @@
   async function grabFiles(files: SmartGrabFile[], fallbackCount: number) {
     const data = $smartGrabStore.data;
     if (!data || files.length === 0 || isGrabbing) return;
-    const grouped = new Map<string, SmartGrabFile[]>();
-    for (const entry of files) {
-      const id = grabIdentity(entry.file);
-      const list = grouped.get(id) ?? [];
-      list.push(entry);
-      grouped.set(id, list);
-    }
-    const acquisitions = uniqueGrabFiles(files);
+    const acquisitions = [...Map.groupBy(files, grabKey).values()];
     isGrabbing = true;
     try {
       const concurrency = 3;
@@ -190,9 +184,11 @@
       for (let start = 0; start < acquisitions.length; start += concurrency) {
         const chunk = acquisitions.slice(start, start + concurrency);
         const responses = await Promise.all(
-          chunk.map(async (entry) => {
-            const id = grabIdentity(entry.file);
-            const groupEntries = grouped.get(id) ?? [entry];
+          chunk.map(async (entries) => {
+            const entry = entries[0];
+            const selection = grabSelection(entries);
+            if (!selection)
+              return { ok: false, msg: 'Not all selected episodes have matching files.' };
             const candidate = entry.file.download_ref ?? entry.file.downloadRef;
             const rawUrl = entry.file.url;
             if (entry.file.verdict?.accepted === false)
@@ -201,25 +197,6 @@
             if (candidate && !candidate.includes('://') && !data.searchSessionId) {
               return { ok: false, msg: 'Search session expired. Search again before grabbing.' };
             }
-            const covKind = (entry.file.coverage as { kind?: string } | undefined)?.kind;
-            const isFromPack = covKind === 'season_pack' || covKind === 'multi_season';
-            const selectedFiles = isFromPack
-              ? [
-                  ...new Set(
-                    groupEntries
-                      .map((e) => (e.file.raw_title || e.file.name || '').trim())
-                      .filter((p) => p.length > 0),
-                  ),
-                ]
-              : [];
-            const targetOverride =
-              isFromPack && groupEntries.length === 1
-                ? {
-                    kind: 'episode' as const,
-                    season: groupEntries[0]!.seasonNum,
-                    episode: groupEntries[0]!.epNum,
-                  }
-                : undefined;
             try {
               if (candidate && data.searchSessionId && !candidate.includes('://')) {
                 await post<GrabResponse>(
@@ -228,8 +205,7 @@
                     candidate,
                     batch_id: batchId,
                     batch_name: batchName,
-                    ...(targetOverride ? { target: targetOverride } : {}),
-                    ...(selectedFiles.length > 0 ? { selected_files: selectedFiles } : {}),
+                    ...selection,
                   },
                 );
                 return { ok: true };
@@ -237,6 +213,7 @@
               const res = await downloadStore.addDownload(
                 {
                   url: rawUrl ?? candidate ?? '',
+                  selected_files: selection.selected_files,
                   batch_id: batchId,
                   batch_name: batchName,
                   tmdb: {
@@ -245,8 +222,8 @@
                     media_type: 'tv',
                     title: batchName,
                     year: data.year ?? null,
-                    season: entry.seasonNum,
-                    episode: entry.epNum,
+                    season: selection.target.season,
+                    episode: selection.target.kind === 'episode' ? selection.target.episode : undefined,
                   },
                 },
                 { notify: false },

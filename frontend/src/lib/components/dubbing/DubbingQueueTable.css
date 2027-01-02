@@ -119,21 +119,32 @@
 
     .toolbar {
       flex: none;
-      padding: var(--cui-space-sm) var(--cui-space-md);
+      padding: 10px 14px;
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px 14px;
+      flex-direction: column;
+      gap: 8px;
       background: color-mix(in srgb, var(--cui-surface-3) 82%, var(--cui-primary) 3%);
       border-bottom: 1px solid color-mix(in srgb, var(--cui-line-strong) 78%, transparent);
     }
 
-    .toolbar-filters {
+    .toolbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      gap: 8px 12px;
+      min-width: 0;
+    }
+
+    .toolbar-row--secondary {
+      padding-top: 2px;
+    }
+
+    .toolbar-facets {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 8px 10px;
+      gap: 8px;
       min-width: 0;
     }
 
@@ -141,24 +152,33 @@
       display: flex;
       align-items: center;
       flex-wrap: nowrap;
-      gap: 8px;
+      gap: 4px;
       min-width: 0;
       margin-left: auto;
     }
 
     .pill-group {
       display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      max-width: 100%;
+      flex-wrap: nowrap;
+      flex: 0 1 auto;
+      min-width: 0;
+      gap: 3px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .pill-group::-webkit-scrollbar {
+      display: none;
     }
 
     .pill-btn {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      flex: none;
       min-height: 32px;
-      padding: 0 10px;
+      padding: 0 9px;
+      white-space: nowrap;
       border: 1px solid transparent;
       border-radius: 0;
       clip-path: var(--cui-chamfer-sm);
@@ -281,9 +301,10 @@
 
     .search {
       height: 32px;
-      width: 220px;
-      min-width: 150px;
-      flex: 0 1 220px;
+      width: 230px;
+      min-width: 170px;
+      flex: 0 1 230px;
+      margin-left: auto;
       display: flex;
       align-items: center;
       gap: 7px;
@@ -332,11 +353,11 @@
       --cui-table-thead-h: 44px;
       --cui-table-row-h: 68px;
       flex: none;
-      min-height: calc(var(--cui-table-thead-h) + var(--cui-table-slots, 8) * var(--cui-table-row-h));
+      height: min(calc(var(--cui-table-thead-h) + var(--cui-table-slots, 12) * var(--cui-table-row-h)), calc(100dvh - 15rem));
       box-sizing: border-box;
       overflow-x: auto;
-      overflow-y: visible;
-      overscroll-behavior-x: contain;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       scrollbar-gutter: stable;
       scrollbar-color: color-mix(in srgb, var(--cui-primary) 35%, transparent) transparent;
       scrollbar-width: thin;
@@ -354,10 +375,8 @@
       position: sticky;
       top: 0;
       height: 44px;
-      background: color-mix(in srgb, var(--cui-surface-3) 96%, var(--cui-info) 4%);
+      background: var(--cui-surface-3);
       z-index: 10;
-      -webkit-backdrop-filter: blur(10px);
-      backdrop-filter: blur(10px);
     }
 
     .data-table th {
@@ -538,17 +557,17 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 2px;
+      gap: 3px;
       min-width: 0;
       padding: 0;
       border: 0;
       background: transparent;
       color: var(--cui-text-tertiary);
       font-family: var(--cui-font-mono);
-      font-size: 7.5px;
-      font-weight: 700;
-      letter-spacing: 0.01em;
-      line-height: 1;
+      font-size: 8px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
     }
 
     .dq-chunk-bar {
@@ -562,9 +581,7 @@
 
     .dq-chunk-label {
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 100%;
+      overflow: visible;
     }
 
     .dq-chunk[data-state='done'] {
@@ -661,7 +678,7 @@
     .batch-name-row {
       display: flex;
       align-items: center;
-      gap: 0.4rem;
+      gap: 0.3rem;
       min-width: 0;
     }
 
@@ -688,7 +705,8 @@
     }
 
     .batch-name {
-      font-size: 0.8125rem;
+      min-width: 0;
+      font-size: 0.82rem;
       font-weight: 600;
       color: var(--cui-text-primary);
       overflow: hidden;
@@ -996,6 +1014,10 @@
 
       .toolbar {
         padding: var(--cui-space-sm);
+      }
+
+      .toolbar-row {
+        flex-wrap: wrap;
       }
 
       .toolbar-actions {

@@ -379,9 +379,8 @@
     min-height: 96px;
     padding: 16px;
     border: 1px solid var(--cui-line);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
-    background: color-mix(in srgb, var(--cui-surface-1) 88%, transparent);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-1);
     box-sizing: border-box;
     transition: border-color var(--cui-duration-fast) var(--cui-ease-out);
   }

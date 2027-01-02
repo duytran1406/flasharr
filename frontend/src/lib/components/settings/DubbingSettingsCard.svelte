@@ -1,17 +1,22 @@
 <!-- Lucian UX/UI Prompt #244 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#244 -->
+<!-- Lucian UX/UI Prompt #008 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#008 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import {
     AudioLines,
+    Check,
     CheckCircle2,
+    Copy,
     KeyRound,
     Network,
     Save,
+    ShieldCheck,
     SlidersHorizontal,
     Trash2,
     X,
   } from 'lucide-svelte';
   import { Badge, Button, Modal, Switch } from '@media-set/core-ui';
+  import { copyToClipboard } from '$lib/utils/clipboard';
   import DubbingRuntimeSettingsModal from '$lib/components/dubbing/DubbingRuntimeSettingsModal.svelte';
   import FormErrorSummary from '$lib/components/ui/FormErrorSummary.svelte';
   import {
@@ -53,6 +58,8 @@
 
   let health = $state<DubbingHealthResponse | null>(null);
   let healthError = $state('');
+  let copiedEndpoint = $state(false);
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
   let tried = $state(false);
   let fieldErrors = $state<Record<string, string>>({});
   let summaryKeys = $state<string[]>([]);
@@ -122,7 +129,23 @@
   onDestroy(() => {
     stopShake();
     if (focusTimer) clearTimeout(focusTimer);
+    if (copyTimer) clearTimeout(copyTimer);
   });
+
+  async function handleCopyEndpoint() {
+    const ok = await copyToClipboard(url.trim() || displayHost);
+    if (!ok) {
+      toasts.error('Clipboard unavailable.');
+      return;
+    }
+    copiedEndpoint = true;
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      copiedEndpoint = false;
+      copyTimer = null;
+    }, 1800);
+    toasts.success('Dubarr endpoint copied.');
+  }
 
   const displayHost = $derived.by(() => {
     const raw = url.trim();
@@ -232,68 +255,124 @@
 </script>
 
 <article class="bento-card dubbing-tile" aria-labelledby="dubbing-settings-heading">
-  <div class="tile-main">
-    <span class="tile-icon-box" aria-hidden="true">
-      <AudioLines size={16} aria-hidden="true" />
-    </span>
-    <div class="tile-copy">
-      <div class="tile-title-row">
+  <header class="dubbing-tile-head">
+    <div class="tile-main">
+      <span class="tile-icon-box" aria-hidden="true">
+        <AudioLines size={18} aria-hidden="true" />
+      </span>
+      <div class="tile-copy">
         <h3 id="dubbing-settings-heading">Dubarr V2 · Vietnamese Dubbing</h3>
-        <Badge tone={badgeTone} size="xs" dot={enabled}>{badgeLabel}</Badge>
+        <p class="tile-sub">
+          Server-proxied AI voice dubbing and automatic subtitle fallback for imported media.
+        </p>
       </div>
-      <div class="tile-pills">
-        <span class="summary-pill">{displayHost}</span>
-        {#if autoDubEnabled}
-          <span class="summary-pill is-ok">Auto-dub: On</span>
-        {/if}
-        {#if dubarrAutoSubtitleFallback}
-          <span class="summary-pill is-ok">Auto-sub fallback: On</span>
-        {/if}
-        {#if health?.gpu}
-          <span class="summary-pill is-ok">GPU: {formatHealthValue(health.gpu)}</span>
-        {/if}
+    </div>
+    <Badge tone={badgeTone} size="xs" dot={enabled}>{badgeLabel}</Badge>
+  </header>
+
+  <div class="dubbing-kpi-grid">
+    <div class="dubbing-kpi-cell">
+      <div class="dubbing-kpi-top">
+        <small>Server endpoint</small>
+        <button
+          type="button"
+          class="copy-chip"
+          class:is-copied={copiedEndpoint}
+          aria-label="Copy Dubarr endpoint"
+          onclick={() => void handleCopyEndpoint()}
+        >
+          {#if copiedEndpoint}
+            <Check size={12} aria-hidden="true" /> Copied
+          {:else}
+            <Copy size={12} aria-hidden="true" /> Copy
+          {/if}
+        </button>
       </div>
+      <b class="mono dubbing-endpoint" title={url}>{displayHost}</b>
+      <span class="dubbing-kpi-note">
+        {apiKeySet ? 'Encrypted API key stored' : 'API key required to connect'}
+      </span>
+    </div>
+
+    <div class="dubbing-kpi-cell">
+      <small>Auto-dub on import</small>
+      <b class:text-ok={autoDubEnabled}>{autoDubEnabled ? 'Enabled' : 'Disabled'}</b>
+      <span class="dubbing-kpi-note">
+        Automatically queues newly imported movies &amp; episodes for dubbing.
+      </span>
+    </div>
+
+    <div class="dubbing-kpi-cell">
+      <small>Auto-subtitle fallback</small>
+      <b class:text-ok={dubarrAutoSubtitleFallback}>
+        {dubarrAutoSubtitleFallback ? 'Enabled' : 'Disabled'}
+      </b>
+      <span class="dubbing-kpi-note">
+        Generates missing subtitles via Dubarr when no sidecar is found.
+      </span>
     </div>
   </div>
 
-  <div class="tile-actions">
-    <Button
-      variant="ghost"
-      size="sm"
-      loading={testing}
-      disabled={loading}
-      onclick={() => void handleTest()}
-    >
-      <Network size={16} aria-hidden="true" /> Test Connection
-    </Button>
-    {#if enabled && apiKeySet}
+  {#if healthError}
+    <p class="ds-callout ds-callout--danger" role="alert">{healthError}</p>
+  {:else if health}
+    <div class="ds-callout ds-callout--success" role="status">
+      <CheckCircle2 size={15} aria-hidden="true" />
+      <span><strong>Status:</strong> {formatHealthValue(health.status ?? 'ok')}</span>
+      {#if health.gpu !== undefined}
+        <span><strong>GPU:</strong> {formatHealthValue(health.gpu)}</span>
+      {/if}
+      {#if health.vram !== undefined}
+        <span><strong>VRAM:</strong> {formatHealthValue(health.vram)}</span>
+      {/if}
+    </div>
+  {/if}
+
+  <footer class="dubbing-tile-foot">
+    <span class="proxy-note">
+      <ShieldCheck size={14} aria-hidden="true" />
+      Proxied via <code>/api/dubbing/*</code> — keys stay server-side.
+    </span>
+
+    <div class="tile-actions">
       <Button
-        variant="primary"
+        variant="ghost"
+        size="sm"
+        loading={testing}
+        disabled={loading}
+        onclick={() => void handleTest()}
+      >
+        <Network size={15} aria-hidden="true" /> Test Connection
+      </Button>
+      <Button
+        variant="secondary"
         size="sm"
         disabled={loading}
         onclick={() => {
-          showRuntimeModal = true;
+          error = '';
+          fieldErrors = {};
+          summaryKeys = [];
+          shakingKeys = [];
+          tried = false;
+          showConfigModal = true;
         }}
       >
-        <SlidersHorizontal size={16} aria-hidden="true" /> Dubarr Settings
+        <KeyRound size={15} aria-hidden="true" /> Configure
       </Button>
-    {/if}
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={loading}
-      onclick={() => {
-        error = '';
-        fieldErrors = {};
-        summaryKeys = [];
-        shakingKeys = [];
-        tried = false;
-        showConfigModal = true;
-      }}
-    >
-      <KeyRound size={16} aria-hidden="true" /> Configure
-    </Button>
-  </div>
+      {#if enabled && apiKeySet}
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onclick={() => {
+            showRuntimeModal = true;
+          }}
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" /> Dubarr Settings
+        </Button>
+      {/if}
+    </div>
+  </footer>
 </article>
 
 <DubbingRuntimeSettingsModal
@@ -510,27 +589,34 @@
 <style>
   .dubbing-tile {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
+    gap: 18px;
+    padding: 22px 24px;
+    border-radius: var(--cui-radius-card, 8px);
+    clip-path: none;
+    border: 1px solid color-mix(in srgb, #9966cc 26%, var(--cui-line));
+    background: var(--cui-surface-2);
+  }
+
+  .dubbing-tile-head {
+    display: flex;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: var(--cui-space-sm) var(--cui-space-md);
-    padding: 16px 20px;
-    border: 1px solid color-mix(in srgb, #9966cc 28%, var(--cui-line));
+    gap: var(--cui-space-md);
   }
 
   .tile-main {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 12px;
     min-width: 0;
-    flex: 1 1 280px;
   }
 
   .tile-icon-box {
     width: 38px;
     height: 38px;
-    clip-path: var(--cui-chamfer-xs);
-    border: 1px solid color-mix(in srgb, #9966cc 40%, var(--cui-line));
+    border-radius: var(--cui-radius-card, 8px);
+    border: 1px solid color-mix(in srgb, #9966cc 34%, var(--cui-line));
     background: color-mix(in srgb, #9966cc 12%, var(--cui-surface-1));
     color: #b78be8;
     display: grid;
@@ -541,53 +627,145 @@
   .tile-copy {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 3px;
     min-width: 0;
   }
 
-  .tile-title-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .tile-title-row h3 {
+  .tile-copy h3 {
     margin: 0;
     font-family: var(--cui-font-heading);
-    font-size: var(--cui-text-sm);
+    font-size: 1rem;
     font-weight: 700;
+    letter-spacing: -0.015em;
     color: var(--cui-text-primary);
   }
 
-  .tile-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
+  .tile-sub {
+    margin: 0;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+    line-height: 1.4;
   }
 
-  .summary-pill {
-    padding: 2px 8px;
-    border-radius: var(--cui-radius-full);
+  .dubbing-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .dubbing-kpi-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border-radius: var(--cui-radius-card, 8px);
     border: 1px solid var(--cui-line);
     background: var(--cui-surface-1);
-    color: var(--cui-text-secondary);
-    font: 600 var(--cui-text-xs)/1.3 var(--cui-font-mono);
-    font-variant-numeric: tabular-nums;
+    min-width: 0;
   }
 
-  .summary-pill.is-ok {
+  .dubbing-kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .dubbing-kpi-cell small {
+    color: var(--cui-text-tertiary);
+    font: 600 var(--cui-text-xs)/1.2 var(--cui-font-body);
+  }
+
+  .dubbing-kpi-cell b {
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: var(--cui-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dubbing-kpi-cell b.text-ok {
     color: var(--cui-success);
-    border-color: var(--cui-tone-success-border);
+  }
+
+  .dubbing-endpoint {
+    font-family: var(--cui-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.875rem;
+  }
+
+  .dubbing-kpi-note {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--cui-text-tertiary);
+  }
+
+  .copy-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: var(--cui-radius-badge, 4px);
+    border: 1px solid var(--cui-line);
+    background: var(--cui-surface-2);
+    color: var(--cui-text-secondary);
+    font: 600 11px/1.3 var(--cui-font-body);
+    cursor: pointer;
+    transition:
+      color 0.18s var(--cui-ease-out),
+      border-color 0.18s var(--cui-ease-out),
+      background-color 0.18s var(--cui-ease-out);
+  }
+
+  .copy-chip:hover {
+    color: var(--cui-text-primary);
+    border-color: var(--cui-line-strong);
+  }
+
+  .copy-chip.is-copied {
+    color: var(--cui-secondary);
+    border-color: color-mix(in srgb, var(--cui-secondary) 45%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-secondary) 12%, var(--cui-surface-2));
+  }
+
+  .dubbing-tile-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-top: 14px;
+    border-top: 1px solid var(--cui-line);
+  }
+
+  .proxy-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-tertiary);
+    white-space: nowrap;
+  }
+
+  .proxy-note code {
+    font-family: var(--cui-font-mono);
+    color: var(--cui-primary);
   }
 
   .tile-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-end;
     margin-inline-start: auto;
-    gap: 0.45rem;
+    gap: 8px;
+  }
+
+  @media (max-width: 960px) {
+    .dubbing-kpi-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   .modal-title-wrap {

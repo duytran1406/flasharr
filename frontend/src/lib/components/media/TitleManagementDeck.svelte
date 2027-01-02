@@ -2,7 +2,7 @@
 <script lang="ts">
   import {
     Bookmark,
-    Captions,
+    Languages,
     CornerDownRight,
     Eye,
     FilePenLine,
@@ -408,7 +408,7 @@
         {/if}
         {#if onOpenSubtitles}
           <Button variant="ghost" size="md" width="100%" onclick={onOpenSubtitles}
-            ><Captions size={18} aria-hidden="true" /> Subtitles (VI/EN)</Button
+            ><Languages size={18} aria-hidden="true" /> Localization</Button
           >
         {/if}
       </div>

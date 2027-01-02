@@ -23,7 +23,7 @@
 
   interface EnrichedAccountRow extends AccountRow {
     instanceId?: string;
-    statusLabel: 'VIP' | 'ACTIVE' | 'INACTIVE';
+    statusLabel: 'VIP' | 'ACTIVE' | 'INACTIVE' | 'UNVERIFIED';
     expiryWarning: boolean;
     healthy: boolean | null;
     latencyMs: number | null;
@@ -123,33 +123,25 @@
 
   const rows = $derived.by((): EnrichedAccountRow[] => {
     const fshareRows: EnrichedAccountRow[] = accountStore.listFormatted.map((account) => {
-      const inst = pluginInstances.find(
-        (item) => item.plugin === 'fshare' && String(item.settings.email ?? '') === account.email,
-      );
-      const status = providerStatuses.find(
-        (item) =>
-          item.plugin === 'fshare' &&
-          ((inst && item.instance_id === inst.id) || item.name === account.email),
-      );
-      const healthy = status?.last_check ? status.last_check.healthy : null;
-      const active = account.is_active && healthy !== false;
-      const plan = account.rank || 'VIP';
-      const isVip = active && plan.toUpperCase().includes('VIP');
+      const healthy = account.last_check?.healthy ?? null;
+      const active = account.is_active && healthy === true;
+      const plan = account.rank;
+      const isVip = active && plan === 'VIP';
 
       return {
         id: `fshare:${account.email}`,
-        instanceId: inst?.id,
+        instanceId: account.instance_id,
         provider: 'fshare',
         email: account.email,
         plan,
         expiry: account.expiry || '—',
         active,
-        statusLabel: !active ? 'INACTIVE' : isVip ? 'VIP' : 'ACTIVE',
-        subtitle: 'Fshare VIP (Tier 1 · +45 pts)',
+        statusLabel: !account.is_active ? 'INACTIVE' : !active ? 'UNVERIFIED' : isVip ? 'VIP' : 'ACTIVE',
+        subtitle: 'Fshare',
         expiryWarning: false,
         healthy,
-        latencyMs: status?.last_check?.latency_ms ?? null,
-        healthMessage: status?.last_check?.message ?? 'Session active',
+        latencyMs: account.last_check?.latency_ms ?? null,
+        healthMessage: account.last_check?.message ?? (account.is_active ? 'Waiting for verification.' : 'Account disabled.'),
       };
     });
 
@@ -262,7 +254,7 @@
         success = result.success;
         message =
           result.message ||
-          (result.success ? 'Fshare VIP session verified.' : 'Failed to refresh Fshare.');
+          (result.success ? 'Fshare connection verified.' : 'Failed to refresh Fshare.');
       } else if (account.instanceId) {
         const check = await apiPost<HealthCheckDto>(
           `/api/plugin-instances/${encodeURIComponent(account.instanceId)}/test`,

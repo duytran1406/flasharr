@@ -91,8 +91,44 @@ export interface SocketLikeSubscribe {
   subscribe(topic: string, handlers: TopicHandlers): () => void;
 }
 
+export interface SubtitleHubMissingEpisode {
+  fileId?: number | null;
+  canonicalPath?: string | null;
+  season?: number | null;
+  episode?: number | null;
+  label?: string;
+}
+
+export interface SubtitleHubDubbingScope {
+  scope: DubbingScope;
+  scopeRef: string;
+  fallbackTitle: string;
+  fileId?: number | null;
+}
+
+export interface SubtitleHubTarget {
+  title: string;
+  fileId?: number | null;
+  movieId?: number | null;
+  tmdbId?: number | null;
+  seriesId?: number | null;
+  season?: number | null;
+  episode?: number | null;
+  hasFile?: boolean;
+  canonicalPath?: string | null;
+  mediaType?: 'tv' | 'movie' | string | null;
+  seasonMissingEpisodes?: SubtitleHubMissingEpisode[];
+  initialTab?: 'tracks' | 'ai' | 'archive';
+  dubbingScope?: SubtitleHubDubbingScope | null;
+  onChanged?: () => void;
+}
+
 export class DubbingStore {
   modalOpen = $state(false);
+  subtitleHubOpen = $state(false);
+  subtitleHubTarget = $state<SubtitleHubTarget | null>(null);
+  subtitleHubReturnToWizard = $state(false);
+  subtitleHubReturnRevision = $state(0);
   expanding = $state(false);
   expandError = $state<string | null>(null);
   context = $state<DubbingHandoverContext | null>(null);
@@ -171,6 +207,57 @@ export class DubbingStore {
     return 'wizard';
   }
 
+  get activeSurface(): 'none' | 'subtitle' | 'wizard' | 'tracker' {
+    if (this.subtitleHubOpen && this.subtitleHubTarget) return 'subtitle';
+    if (this.modalOpen && this.uiMode === 'tracker') return 'tracker';
+    if (this.modalOpen) return 'wizard';
+    return 'none';
+  }
+
+  private clearSubtitleHub(): void {
+    this.subtitleHubOpen = false;
+    this.subtitleHubTarget = null;
+    this.subtitleHubReturnToWizard = false;
+  }
+
+  openSubtitleHub(
+    target: SubtitleHubTarget,
+    options?: { returnToWizard?: boolean },
+  ): void {
+    this.subtitleHubTarget = target;
+    this.subtitleHubReturnToWizard = Boolean(
+      options?.returnToWizard && this.modalOpen && this.uiMode !== 'tracker',
+    );
+    this.subtitleHubOpen = true;
+  }
+
+  returnToWizardFromSubtitleHub(): void {
+    this.clearSubtitleHub();
+    this.subtitleHubReturnRevision += 1;
+  }
+
+  closeSubtitleHub(): void {
+    if (this.subtitleHubReturnToWizard) {
+      this.returnToWizardFromSubtitleHub();
+      return;
+    }
+    this.clearSubtitleHub();
+  }
+
+  async openJobFromSubtitleHub(jobId: string): Promise<void> {
+    this.clearSubtitleHub();
+    await this.openJobInspector(jobId);
+  }
+
+  async handoverSubtitleHubToDubbing(): Promise<void> {
+    const scope = this.subtitleHubTarget?.dubbingScope ?? null;
+    this.clearSubtitleHub();
+    if (!scope) return;
+    await this.openForScope(scope.scope, scope.scopeRef, scope.fallbackTitle, {
+      fileId: scope.fileId ?? null,
+    });
+  }
+
   openWizard(ctx: DubbingHandoverContext, socket?: SocketLikeSubscribe): void {
     this.openHandover(ctx, socket);
     this.modalMode = 'wizard';
@@ -195,6 +282,7 @@ export class DubbingStore {
   }
 
   openHandover(ctx: DubbingHandoverContext, socket?: SocketLikeSubscribe): void {
+    this.clearSubtitleHub();
     this.modalMode = 'handover';
     this.selectedDetailJobId = null;
     this.selectedJobDetail = null;
@@ -212,6 +300,7 @@ export class DubbingStore {
   }
 
   openExistingBatch(batch: Record<string, unknown>, startStep = 4, socket?: SocketLikeSubscribe): void {
+    this.clearSubtitleHub();
     this.modalMode = 'handover';
     const batchId =
       typeof batch.batch_id === 'string'
@@ -267,6 +356,7 @@ export class DubbingStore {
           socket?: SocketLikeSubscribe;
         },
   ): Promise<void> {
+    this.clearSubtitleHub();
     const isOptions =
       socketOrOptions !== undefined && typeof (socketOrOptions as SocketLikeSubscribe).subscribe !== 'function';
     const fileId = isOptions
@@ -378,6 +468,7 @@ export class DubbingStore {
   }
 
   closeModal(): void {
+    this.clearSubtitleHub();
     this.modalOpen = false;
     this.conflictingBatch = null;
     this.activeBatch = null;
@@ -640,6 +731,7 @@ export class DubbingStore {
   }
 
   async openJobInspector(jobId: string, socket?: SocketLikeSubscribe): Promise<void> {
+    this.clearSubtitleHub();
     this.modalMode = 'inspector';
     this.modalOpen = true;
     this.selectedDetailJobId = jobId;
@@ -1624,6 +1716,8 @@ export class DubbingStore {
     this.lastDetailRefreshAt = 0;
     this.lastBatchesRefreshAt = 0;
     this.lastHealthRefreshAt = 0;
+    this.clearSubtitleHub();
+    this.subtitleHubReturnRevision = 0;
     this.modalOpen = false;
     this.expanding = false;
     this.expandError = null;

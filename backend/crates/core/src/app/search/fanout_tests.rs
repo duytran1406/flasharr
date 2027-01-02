@@ -546,3 +546,104 @@ async fn pre_cached_debrid_candidate_skips_redundant_cache_check() {
         }
     );
 }
+
+#[tokio::test]
+async fn id_matched_season_streams_anime_episodes_and_unions_same_hash() {
+    use crate::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
+    use crate::domain::release::Coverage;
+
+    struct AnimeSeasonSource {
+        id: SourceId,
+    }
+    #[async_trait::async_trait]
+    impl SearchSource for AnimeSeasonSource {
+        fn id(&self) -> SourceId {
+            self.id.clone()
+        }
+        fn capabilities(&self) -> SearchCaps {
+            SearchCaps {
+                movies: false,
+                episodes: true,
+                season_packs: false,
+                needs_external_ids: true,
+            }
+        }
+        async fn search(&self, query: &SearchQuery) -> Result<Vec<RawCandidate>, CoreError> {
+            let Target::Episode { episode, .. } = query.target else {
+                return Ok(Vec::new());
+            };
+            let info_hash = InfoHash::parse(HASH).unwrap();
+            let name = format!(
+                "[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - {episode:02} [1080p][Multiple Subtitle].mkv"
+            );
+            Ok(vec![RawCandidate {
+                name: name.clone(),
+                file_name: Some(name),
+                size_bytes: Some(488_146_100),
+                locator: crate::domain::Locator::Torrent {
+                    info_hash: Some(info_hash.clone()),
+                    source: TorrentSource::Magnet {
+                        uri: SensitiveUrl::new(format!("magnet:?xt=urn:btih:{HASH}")),
+                    },
+                },
+                info_hash: Some(info_hash),
+                seeders: Some(4),
+                origin_label: Some("Torrentio".into()),
+                cache_hint: None,
+                files: Vec::new(),
+            }])
+        }
+    }
+
+    let intent = SearchIntent {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(115785),
+                tvdb: Some(332463),
+                imdb: Some("tt6356032".into()),
+            },
+            title: "Chi's Sweet Adventure".into(),
+            year: Some(2016),
+        },
+        target: Target::Season { season: 3 },
+        aliases: Vec::new(),
+        season_episodes: Some(3),
+        collection: None,
+    };
+    let events = bus();
+    let mut receiver = events.receiver();
+    let session = session(intent);
+    run_fanout(
+        session.clone(),
+        vec![Arc::new(AnimeSeasonSource {
+            id: SourceId::new("stremio-torrentio").unwrap(),
+        }) as Arc<dyn SearchSource>],
+        Vec::new(),
+        Arc::clone(&events),
+        Arc::new(SequentialIds::new("c-")),
+        fast_config(),
+    )
+    .await;
+
+    let all = drain(&mut receiver);
+    let candidate_batches = all
+        .iter()
+        .filter(|e| matches!(e, DomainEvent::SearchCandidates { .. }))
+        .count();
+    assert_eq!(
+        candidate_batches, 3,
+        "each episode query should stream immediately"
+    );
+    let groups = session.all_groups();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        groups[0].coverage,
+        Coverage::Episodes {
+            season: 3,
+            episodes: vec![1, 2, 3]
+        }
+    );
+    let grab = session.candidate(groups[0].lead_id().unwrap()).unwrap();
+    assert_eq!(grab.release.coverage, groups[0].coverage);
+}

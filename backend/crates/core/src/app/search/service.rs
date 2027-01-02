@@ -104,6 +104,34 @@ pub enum StartOutcome {
     Cached(Arc<SearchSession>),
 }
 
+struct StoredSearch {
+    // Enrichment can add a higher-priority ID or fill in a missing year.
+    requested: SearchCacheKey,
+    session: Arc<SearchSession>,
+}
+
+impl StoredSearch {
+    fn matches(&self, key: &SearchCacheKey) -> bool {
+        if self.requested.kind != key.kind || self.requested.target != key.target {
+            return false;
+        }
+        // A reloaded page may know only one of the title's resolved IDs.
+        let media = &self.session.intent.media;
+        match &key.identity {
+            MediaCacheIdentity::Tmdb(id) => media.ids.tmdb == Some(*id),
+            MediaCacheIdentity::Tvdb(id) => media.ids.tvdb == Some(*id),
+            MediaCacheIdentity::Imdb(id) => media
+                .ids
+                .imdb
+                .as_deref()
+                .is_some_and(|value| value.trim().eq_ignore_ascii_case(id)),
+            MediaCacheIdentity::Title { .. } => {
+                self.requested == *key || SearchCacheKey::from_intent(&self.session.intent) == *key
+            }
+        }
+    }
+}
+
 /// Creates search sessions and owns them for their retention.
 pub struct SearchService {
     sources: Vec<Arc<dyn SearchSource>>,
@@ -118,7 +146,8 @@ pub struct SearchService {
     /// How long the metadata step may take before the sources are asked
     /// without its answers (B-SRCH-05).
     enrich_bound: Duration,
-    sessions: Arc<Mutex<HashMap<SearchId, Arc<SearchSession>>>>,
+    sessions: Mutex<HashMap<SearchId, StoredSearch>>,
+    starts: Mutex<HashMap<SearchCacheKey, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl SearchService {
@@ -139,7 +168,8 @@ impl SearchService {
             fanout: FanoutConfig::default(),
             retention: super::session::DEFAULT_RETENTION,
             enrich_bound: DEFAULT_ENRICH_BOUND,
-            sessions: Arc::new(Mutex::new(HashMap::new())),
+            sessions: Mutex::default(),
+            starts: Mutex::default(),
         }
     }
 
@@ -174,53 +204,47 @@ impl SearchService {
         self
     }
 
-    /// Resolves a request's alternative titles, bounded.
+    /// Resolves a request's alternative titles, external IDs, and season
+    /// episode counts by merging answers from all configured metadata providers
+    /// within `enrich_bound`.
     ///
-    /// A provider that fails or does not answer leaves the intent as it was;
-    /// nothing is cached here, so the next search asks again and picks the
-    /// titles up once the provider recovers (B-SRCH-06). The episode index is
-    /// resolved the same way, once per search (B-SRCH-07).
+    /// A provider that fails or does not answer leaves the intent with whatever
+    /// the others contributed; nothing is cached here, so the next search asks
+    /// again and picks the titles up once the provider recovers (B-SRCH-06).
+    /// The episode index is resolved the same way, once per search (B-SRCH-07).
     pub async fn resolve(&self, request: &SearchRequest) -> SearchIntent {
-        let base = SearchIntent::from_request(request);
-        if self.enrich_bound.is_zero() {
-            return base;
-        }
-        let details = self.details(request, self.enrich_bound).await;
-        match details {
-            Some(details) => base.with_details(&details),
-            None => base,
-        }
-    }
+        use futures_util::stream::{FuturesUnordered, StreamExt};
 
-    /// Asks the providers for one title's details, first answer wins.
-    async fn details(
-        &self,
-        request: &SearchRequest,
-        bound: Duration,
-    ) -> Option<crate::ports::MediaDetails> {
+        let intent = SearchIntent::from_request(request);
+        if self.enrich_bound.is_zero() {
+            return intent;
+        }
         let mut metadata = self.metadata.clone();
         if let Some(registry) = &self.registry {
             metadata.extend(registry.metadata_providers());
         }
         if metadata.is_empty() {
-            return None;
+            return intent;
         }
-        let asks: Vec<_> = metadata
-            .iter()
+        let mut pending: FuturesUnordered<_> = metadata
+            .into_iter()
             .map(|provider| {
                 let media = request.media.clone();
-                let provider = Arc::clone(provider);
-                Box::pin(async move { provider.details(&media).await })
+                async move { provider.details(&media).await }
             })
             .collect();
-        // The bound covers the whole step: the first provider that answers
-        // wins, and a provider that does not answer costs the search nothing
-        // beyond the bound.
-        let winner = tokio::time::timeout(bound, futures_util::future::select_ok(asks)).await;
-        match winner {
-            Ok(Ok((details, _))) => Some(details),
-            _ => None,
-        }
+        let mut merged = Some(intent);
+        let _ = tokio::time::timeout(self.enrich_bound, async {
+            while let Some(outcome) = pending.next().await {
+                if let Ok(details) = outcome {
+                    if let Some(current) = merged.take() {
+                        merged = Some(current.with_details(&details));
+                    }
+                }
+            }
+        })
+        .await;
+        merged.unwrap_or_else(|| SearchIntent::from_request(request))
     }
 
     /// Overrides the fan-out limits (the season variant runs a longer deadline,
@@ -241,9 +265,23 @@ impl SearchService {
         &self,
         intent: SearchIntent,
     ) -> Result<(Arc<SearchSession>, FanoutFuture), CoreError> {
+        self.start_keyed(SearchCacheKey::from_intent(&intent), intent)
+    }
+
+    fn start_keyed(
+        &self,
+        requested: SearchCacheKey,
+        intent: SearchIntent,
+    ) -> Result<(Arc<SearchSession>, FanoutFuture), CoreError> {
         let id = SearchId::new(self.ids.new_id())?;
         let session = Arc::new(SearchSession::new(id.clone(), intent, self.retention));
-        self.lock_sessions().insert(id, Arc::clone(&session));
+        self.lock_sessions().insert(
+            id,
+            StoredSearch {
+                requested,
+                session: Arc::clone(&session),
+            },
+        );
         let mut sources = self.sources.clone();
         let mut cache_checkers = self.cache_checkers.clone();
         if let Some(registry) = &self.registry {
@@ -271,7 +309,7 @@ impl SearchService {
         request: SearchRequest,
     ) -> Result<(Arc<SearchSession>, FanoutFuture), CoreError> {
         let intent = self.resolve(&request).await;
-        self.start(intent)
+        self.start_keyed(SearchCacheKey::from_request(&request), intent)
     }
 
     /// Reuses an alive running or warm-cached session for the same target when
@@ -281,15 +319,23 @@ impl SearchService {
         request: SearchRequest,
         force_refresh: bool,
     ) -> Result<StartOutcome, CoreError> {
-        self.prune();
         let key = SearchCacheKey::from_request(&request);
+        // Serialize only identical starts, including the metadata await. Retain a
+        // gate only while a caller holds it or is waiting (also safe on abort).
+        let gate = {
+            let mut starts = self.starts.lock().unwrap_or_else(PoisonError::into_inner);
+            starts.retain(|_, lock| Arc::strong_count(lock) > 1);
+            Arc::clone(starts.entry(key.clone()).or_default())
+        };
+        let _guard = gate.lock().await;
+        self.prune();
         let evicted = match self.find_or_evict_cached(&key, force_refresh) {
             CacheLookup::Resumed(session) => return Ok(StartOutcome::Resumed(session)),
             CacheLookup::Cached(session) => return Ok(StartOutcome::Cached(session)),
             CacheLookup::Miss(evicted) => evicted,
         };
         let intent = self.resolve(&request).await;
-        let (session, fanout) = self.start(intent)?;
+        let (session, fanout) = self.start_keyed(key, intent)?;
         Ok(StartOutcome::Started {
             session,
             fanout,
@@ -302,21 +348,19 @@ impl SearchService {
         if force_refresh {
             let matching: Vec<SearchId> = sessions
                 .iter()
-                .filter(|(_, session)| SearchCacheKey::from_intent(&session.intent) == *key)
+                .filter(|(_, stored)| stored.matches(key))
                 .map(|(id, _)| id.clone())
                 .collect();
             for id in &matching {
-                if let Some(session) = sessions.remove(id) {
-                    session.finish();
+                if let Some(stored) = sessions.remove(id) {
+                    stored.session.finish();
                 }
             }
             return CacheLookup::Miss(matching);
         }
         let mut best_cached: Option<Arc<SearchSession>> = None;
-        for session in sessions.values() {
-            if !session.is_alive() || SearchCacheKey::from_intent(&session.intent) != *key {
-                continue;
-            }
+        for stored in sessions.values().filter(|stored| stored.matches(key)) {
+            let session = &stored.session;
             if !session.is_finished() {
                 return CacheLookup::Resumed(Arc::clone(session));
             }
@@ -335,8 +379,9 @@ impl SearchService {
 
     /// The session with the given id, when it exists and is still alive.
     pub fn session(&self, id: &SearchId) -> Option<Arc<SearchSession>> {
-        let session = self.lock_sessions().get(id).cloned()?;
-        session.is_alive().then_some(session)
+        let sessions = self.lock_sessions();
+        let session = &sessions.get(id)?.session;
+        session.is_alive().then(|| Arc::clone(session))
     }
 
     /// The candidate a grab refers to, within one live session.
@@ -350,8 +395,8 @@ impl SearchService {
 
     /// Cancels a session: it stops answering and is dropped from the map.
     pub fn cancel(&self, id: &SearchId) {
-        if let Some(session) = self.lock_sessions().remove(id) {
-            session.finish();
+        if let Some(stored) = self.lock_sessions().remove(id) {
+            stored.session.finish();
         }
     }
 
@@ -359,11 +404,11 @@ impl SearchService {
     pub fn prune(&self) -> usize {
         let mut sessions = self.lock_sessions();
         let before = sessions.len();
-        sessions.retain(|_, session| session.is_alive());
+        sessions.retain(|_, stored| stored.session.is_alive());
         before - sessions.len()
     }
 
-    fn lock_sessions(&self) -> std::sync::MutexGuard<'_, HashMap<SearchId, Arc<SearchSession>>> {
+    fn lock_sessions(&self) -> std::sync::MutexGuard<'_, HashMap<SearchId, StoredSearch>> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

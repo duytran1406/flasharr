@@ -873,7 +873,10 @@ async fn notify_imported_media_retries_outbox_with_same_idempotency_key() {
     *client.json_status.lock().unwrap() = 200;
     let delivered = svc.dispatch_due_webhooks(10).await.unwrap();
     assert_eq!(delivered, 1);
-    assert_eq!(outbox.sent.lock().unwrap().as_slice(), &[initial_key.clone()]);
+    assert_eq!(
+        outbox.sent.lock().unwrap().as_slice(),
+        std::slice::from_ref(&initial_key)
+    );
 
     let calls = client.calls.lock().unwrap();
     assert_eq!(calls.len(), 2);

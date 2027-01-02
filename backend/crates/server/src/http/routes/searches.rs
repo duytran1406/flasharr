@@ -3,8 +3,7 @@
 //! - `POST /api/searches` starts a session and answers its id.
 //! - `GET /api/searches/{id}` answers the session as it stands, for a reconnect
 //!   whose replay is gone.
-//! - `DELETE /api/searches/{id}` cancels it: closing the dialog stops the search
-//!   on the server (A-M3-6).
+//! - `DELETE /api/searches/{id}` explicitly cancels the search (A-M3-6).
 //! - `POST /api/searches/{id}/grab` turns one candidate id into an acquisition
 //!   (A-M3-5).
 //!
@@ -13,11 +12,8 @@
 //! A late subscriber gets the bus's replay of what already happened, which is
 //! what makes results arrive per source after a reconnect (B-SRCH-02).
 //!
-//! A session that no socket subscribed to within [`NO_SUBSCRIBER_GRACE`] is
-//! cancelled, so a tab closed before it subscribed does not leave a search
-//! running against the sources for its whole deadline. When a socket drops its
-//! subscription (or the socket closes), the session is cancelled the same way
-//! (A-M3-6).
+//! Abandon searches nobody claimed within [`NO_SUBSCRIBER_GRACE`]. Once a
+//! browser subscribes or resumes, a page reload must not discard the results.
 
 use std::{
     collections::HashMap,
@@ -34,7 +30,7 @@ use flasharr_core::{
         event::Topic,
         ids::{CandidateId, SearchId, SourceId},
         media::{MediaKind, MediaRef, Target},
-        release::Coverage,
+        release::{explicit_season_in_path, select_torrent_file_indices, Coverage},
     },
     ports::metadata::CollectionRef,
 };
@@ -59,62 +55,34 @@ use crate::http::{
 /// search running against the sources until its deadline.
 pub const NO_SUBSCRIBER_GRACE: Duration = Duration::from_secs(10);
 
-/// The fan-out tasks of the running searches, and which topics a socket watches.
-///
-/// The fan-out is a supervised task, so shutdown stops it; this adds the two
-/// other ways it ends: the caller cancels (`DELETE`), or nobody is watching
-/// any more.
+/// Only running searches need cancellation tokens. A subscription is sticky:
+/// dropping a socket on reload does not undo the initial acknowledgement.
 #[derive(Debug, Default)]
 pub struct SearchRuns {
-    running: Mutex<HashMap<SearchId, CancellationToken>>,
-    /// How many sockets are subscribed to each topic key.
-    watching: Mutex<HashMap<String, usize>>,
+    running: Mutex<HashMap<String, SearchRun>>,
+}
+
+#[derive(Debug)]
+struct SearchRun {
+    cancel: CancellationToken,
+    claimed: bool,
 }
 
 impl SearchRuns {
-    /// Remembers a session's cancellation token so it can be stopped.
-    pub fn start(&self, id: SearchId, token: CancellationToken) {
-        self.lock_running().insert(id, token);
-    }
-
-    /// Stops a session's fan-out and forgets it. True when it was running.
-    pub fn stop(&self, id: &SearchId) -> bool {
-        match self.lock_running().remove(id) {
-            Some(token) => {
-                token.cancel();
-                true
-            }
-            None => false,
+    fn stop(&self, id: &SearchId) {
+        if let Some(run) = self.lock_running().remove(&search_topic(id).key()) {
+            run.cancel.cancel();
         }
     }
 
-    /// Records that a socket subscribed to `topic`.
-    pub fn watch(&self, topic: &str) {
-        *self.lock_watching().entry(topic.to_owned()).or_insert(0) += 1;
-    }
-
-    /// Records that a socket stopped subscribing to `topic`.
-    pub fn unwatch(&self, topic: &str) {
-        let mut watching = self.lock_watching();
-        if let Some(count) = watching.get_mut(topic) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                watching.remove(topic);
-            }
+    pub(crate) fn watch(&self, topic: &str) {
+        if let Some(run) = self.lock_running().get_mut(topic) {
+            run.claimed = true;
         }
     }
 
-    /// Whether any socket is subscribed to `topic`.
-    pub fn is_watched(&self, topic: &str) -> bool {
-        self.lock_watching().contains_key(topic)
-    }
-
-    fn lock_running(&self) -> std::sync::MutexGuard<'_, HashMap<SearchId, CancellationToken>> {
+    fn lock_running(&self) -> std::sync::MutexGuard<'_, HashMap<String, SearchRun>> {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn lock_watching(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
-        self.watching.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -137,17 +105,16 @@ pub async fn start(
             for old_id in evicted {
                 state.search_runs.stop(&old_id);
             }
-            let token = CancellationToken::new();
-            state.search_runs.start(session.id.clone(), token.clone());
-            spawn_fanout(&state, fanout, token);
-            spawn_no_subscriber_watch(&state, Arc::clone(&session));
+            spawn_fanout(&state, session.id.clone(), fanout);
             Ok((
                 StatusCode::CREATED,
                 Json(session_dto(&session, false, false)),
             ))
         }
         StartOutcome::Resumed(session) => {
-            Ok((StatusCode::OK, Json(session_dto(&session, false, true))))
+            let dto = session_dto(&session, false, true);
+            state.search_runs.watch(&dto.topic);
+            Ok((StatusCode::OK, Json(dto)))
         }
         StartOutcome::Cached(session) => {
             Ok((StatusCode::OK, Json(session_dto(&session, true, false))))
@@ -195,15 +162,13 @@ pub async fn grab(
     let candidate_id = CandidateId::new(body.candidate.trim()).map_err(ApiError::from)?;
     // An unknown candidate, an ended session, and a candidate of another
     // session are all 404: the id is only valid inside its own session.
-    let candidate = searches
-        .candidate(&session_id, &candidate_id)
-        .ok_or_else(|| {
-            ApiError::new(
-                ErrorCode::NotFound,
-                "There is no such result in this search. Search again.",
-            )
-        })?;
-    let session = searches.session(&session_id);
+    let session = searches.session(&session_id).ok_or_else(unknown_session)?;
+    let candidate = session.candidate(&candidate_id).ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::NotFound,
+            "There is no such result in this search. Search again.",
+        )
+    })?;
     // The acquisition service is needed only for a candidate that exists, so
     // an unknown candidate answers 404 without a build error about it.
     let acquisitions = state.acquisitions()?;
@@ -222,27 +187,22 @@ pub async fn grab(
         .map(Target::try_from)
         .transpose()
         .map_err(|message| field_error("target", &message))?;
-    let (media, target, collection) =
-        correlate_grab_metadata(session.as_deref(), &candidate.release.coverage, target_override);
-    let identified_media = media.as_ref().ok_or_else(|| {
-        ApiError::new(
-            ErrorCode::Invalid,
-            "Cannot grab without an identified title. Select a title and search again.",
-        )
-    })?;
-    super::acquisitions::ensure_library_title(&state, identified_media).await?;
+    let target = grab_target(
+        session.intent.target,
+        &candidate.release.coverage,
+        target_override,
+    )?;
+    let media = session.intent.media.clone();
     let (batch_id, batch_name) = if body.batch_id.is_none() && body.batch_name.is_none() {
-        if let Some(ref media_ref) = media {
-            let coll_hint = collection
-                .as_ref()
-                .map(|c| (Some(c.id).filter(|id| *id > 0), c.name.as_deref()));
-            flasharr_core::app::acquisition::labels::canonical_title_batch(media_ref, coll_hint)
-                .map_or((None, None), |(id, name)| (Some(id), Some(name)))
-        } else {
-            (None, None)
-        }
+        let coll_hint = session
+            .intent
+            .collection
+            .as_ref()
+            .map(|c| (Some(c.id).filter(|id| *id > 0), c.name.as_deref()));
+        flasharr_core::app::acquisition::labels::canonical_title_batch(&media, coll_hint)
+            .map_or((None, None), |(id, name)| (Some(id), Some(name)))
     } else {
-        (body.batch_id.clone(), body.batch_name.clone())
+        (body.batch_id, body.batch_name)
     };
     let selected_files = body.selected_files.unwrap_or_default();
     let candidate_paths: Vec<String> = candidate
@@ -257,44 +217,53 @@ pub async fn grab(
             }
         })
         .collect();
-    let allowed_indices =
-        flasharr_core::domain::release::file_select::select_torrent_file_indices(
-            &candidate_paths,
-            target.as_ref(),
-            &selected_files,
-        )
-        .ok()
-        .flatten();
+    let allowed_indices = if candidate_paths.is_empty() {
+        None // Magnet metadata may not be available until the client starts.
+    } else {
+        select_torrent_file_indices(&candidate_paths, Some(&target), &selected_files)
+            .map_err(|message| field_error("selected_files", &message))?
+    };
+    if let Target::Season { season } | Target::Episode { season, .. } = target {
+        let wrong_season =
+            |path: &String| explicit_season_in_path(path).is_some_and(|s| s != season);
+        if selected_files.iter().any(wrong_season)
+            || allowed_indices.iter().flatten().any(|&i| {
+                candidate.files[i].season.is_some_and(|s| s != season)
+                    || wrong_season(&candidate_paths[i])
+            })
+        {
+            return Err(field_error(
+                "selected_files",
+                "The selected files belong to a different season.",
+            ));
+        }
+    }
+    super::acquisitions::ensure_library_title(&state, &media).await?;
     let initial_files = candidate
         .files
         .into_iter()
+        .zip(candidate_paths)
         .enumerate()
         .filter(|(idx, _)| {
             allowed_indices
                 .as_ref()
                 .is_none_or(|list| list.contains(idx))
         })
-        .map(|(_, file)| {
-            let path = file.path.trim();
-            let name = if path.is_empty() {
-                file.name
-            } else {
-                file.path
-            };
-            flasharr_core::domain::acquisition::AcquisitionFile {
+        .map(
+            |(_, (file, name))| flasharr_core::domain::acquisition::AcquisitionFile {
                 name,
                 size_bytes: (file.size_bytes > 0).then_some(file.size_bytes),
                 placed_path: None,
                 tracking: None,
-            }
-        })
+            },
+        )
         .collect();
     let request = NewAcquisition {
         locator: candidate.locator,
         origin: Origin::Ui,
         title: Some(candidate.release.name.clone()),
-        media,
-        target,
+        media: Some(media),
+        target: Some(target),
         cache_hint,
         batch_id,
         batch_name,
@@ -354,74 +323,60 @@ fn request_of(body: &StartSearchRequest) -> Result<SearchRequest, ApiError> {
     })
 }
 
-fn correlate_grab_metadata(
-    session: Option<&SearchSession>,
+/// A season search can be narrowed to one episode, never redirected to another season.
+fn grab_target(
+    search: Target,
     coverage: &Coverage,
-    target_override: Option<Target>,
-) -> (Option<MediaRef>, Option<Target>, Option<CollectionRef>) {
-    let Some(session) = session else {
-        return (None, target_override, None);
-    };
-    let mut media = session.intent.media.clone();
-    let has_ids = media.ids.tmdb.is_some() || media.ids.tvdb.is_some() || media.ids.imdb.is_some();
-    if let Some(explicit) = target_override {
-        if !has_ids && matches!(explicit, Target::Episode { .. } | Target::Season { .. }) {
-            media.kind = MediaKind::Series;
-        }
-        return (Some(media), Some(explicit), session.intent.collection.clone());
-    }
-    let target = match (session.intent.target, coverage) {
-        // Never widen a single-episode search/grab into a full-season download when
-        // the selected candidate comes from a season or multi-season pack; keeping
-        // `Target::Episode` lets TorBox and native BitTorrent select only that episode.
-        (
-            ep @ Target::Episode { .. },
-            Coverage::SeasonPack { .. } | Coverage::MultiSeason { .. },
-        ) => {
-            if !has_ids {
-                media.kind = MediaKind::Series;
-            }
-            ep
-        }
-        (Target::Season { season }, Coverage::MultiSeason { seasons })
-            if seasons.contains(&season) =>
+    requested: Option<Target>,
+) -> Result<Target, ApiError> {
+    let target = match (requested, search, coverage) {
+        (Some(target), _, _) => target,
+        (None, Target::Season { season }, Coverage::Episodes { episodes, .. })
+            if episodes.len() == 1 =>
         {
-            if !has_ids {
-                media.kind = MediaKind::Series;
-            }
-            Target::Season { season }
-        }
-        (_, Coverage::Episodes { season, episodes }) => {
-            if !has_ids {
-                media.kind = MediaKind::Series;
-            }
-            if episodes.len() == 1 {
-                Target::Episode {
-                    season: *season,
-                    episode: episodes[0],
-                }
-            } else {
-                Target::Season { season: *season }
+            Target::Episode {
+                season,
+                episode: episodes[0],
             }
         }
-        (_, Coverage::SeasonPack { season }) => {
-            if !has_ids {
-                media.kind = MediaKind::Series;
-            }
-            Target::Season { season: *season }
-        }
-        (_, Coverage::MultiSeason { seasons }) => {
-            if !has_ids {
-                media.kind = MediaKind::Series;
-            }
-            seasons
-                .first()
-                .copied()
-                .map_or(session.intent.target, |season| Target::Season { season })
-        }
-        (_, Coverage::Movie | Coverage::Unknown) => session.intent.target,
+        _ => search,
     };
-    (Some(media), Some(target), session.intent.collection.clone())
+    let in_scope = match (search, target) {
+        (
+            Target::Season { season },
+            Target::Episode {
+                season: selected, ..
+            },
+        ) => season == selected,
+        _ => search == target,
+    };
+    let covered = match (target, coverage) {
+        (_, Coverage::Unknown) | (Target::Movie, Coverage::Movie) => true,
+        (
+            Target::Episode { season, episode },
+            Coverage::Episodes {
+                season: found,
+                episodes,
+            },
+        ) => season == *found && episodes.contains(&episode),
+        (
+            Target::Episode { season, .. } | Target::Season { season },
+            Coverage::MultiSeason { seasons },
+        ) => seasons.contains(&season),
+        (Target::Season { season }, Coverage::Episodes { season: found, .. })
+        | (
+            Target::Episode { season, .. } | Target::Season { season },
+            Coverage::SeasonPack { season: found },
+        ) => season == *found,
+        _ => false,
+    };
+    if !in_scope || !covered {
+        return Err(field_error(
+            "target",
+            "The requested target does not match this search or release.",
+        ));
+    }
+    Ok(target)
 }
 
 fn field_error(field: &str, message: &str) -> ApiError {
@@ -519,41 +474,41 @@ fn source_status_dto(source: &SourceId, state: &SourceState) -> SearchSourceStat
 /// Dropping the fan-out future aborts the outstanding source calls, so a
 /// cancelled session really stops asking the sources rather than running to
 /// its deadline in the background.
-fn spawn_fanout(state: &AppState, fanout: FanoutFuture, cancel: CancellationToken) {
-    state.tasks.spawn("search", move |shutdown| async move {
-        tokio::select! {
-            () = cancel.cancelled() => {}
-            () = shutdown.cancelled() => {}
-            _ = fanout.run() => {}
-        }
-        Ok(())
-    });
-}
-
-/// Cancels a session nobody subscribed to within the grace period.
-fn spawn_no_subscriber_watch(state: &AppState, session: Arc<SearchSession>) {
+fn spawn_fanout(state: &AppState, id: SearchId, fanout: FanoutFuture) {
     let runs = Arc::clone(&state.search_runs);
     let service = state.searches.clone();
-    let topic = search_topic(&session.id).key();
-    state
-        .tasks
-        .spawn("search-grace", move |shutdown| async move {
+    let topic = search_topic(&id).key();
+    let cancel = CancellationToken::new();
+    runs.lock_running().insert(
+        topic.clone(),
+        SearchRun {
+            cancel: cancel.clone(),
+            claimed: false,
+        },
+    );
+    state.tasks.spawn("search", move |shutdown| async move {
+        let work = fanout.run();
+        tokio::pin!(work);
+        let mut check_subscriber = true;
+        loop {
             tokio::select! {
-                () = shutdown.cancelled() => return Ok(()),
-                () = tokio::time::sleep(NO_SUBSCRIBER_GRACE) => {}
+                () = cancel.cancelled() => break,
+                () = shutdown.cancelled() => break,
+                _ = &mut work => break,
+                () = tokio::time::sleep(NO_SUBSCRIBER_GRACE), if check_subscriber => {
+                    check_subscriber = false;
+                    if runs.lock_running().get(&topic).is_some_and(|run| !run.claimed) {
+                        if let Some(service) = service {
+                            service.cancel(&id);
+                        }
+                        break;
+                    }
+                }
             }
-            // A finished search is not cancelled: its retention is what lets a
-            // grab resolve a candidate the user is still looking at.
-            if session.is_finished() || runs.is_watched(&topic) {
-                return Ok(());
-            }
-            tracing::debug!(search = %session.id, "no subscriber; cancelling the search");
-            runs.stop(&session.id);
-            if let Some(service) = service {
-                service.cancel(&session.id);
-            }
-            Ok(())
-        });
+        }
+        runs.lock_running().remove(&topic);
+        Ok(())
+    });
 }
 
 // Integration tests are in `backend/crates/server/tests/search_api.rs`.
@@ -561,93 +516,55 @@ fn spawn_no_subscriber_watch(state: &AppState, session: Arc<SearchSession>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flasharr_core::{
-        app::search::intent::SearchIntent,
-        domain::media::{ExternalIds, MediaKind, MediaRef, Target},
-    };
-
-    fn series_session(target: Target) -> SearchSession {
-        SearchSession::with_default_retention(
-            SearchId::new("search-test").unwrap(),
-            SearchIntent::from_media(
-                MediaRef {
-                    kind: MediaKind::Series,
-                    ids: ExternalIds {
-                        tmdb: Some(12345),
-                        tvdb: None,
-                        imdb: None,
-                    },
-                    title: "The Penguins of Madagascar".into(),
-                    year: Some(2008),
-                },
-                target,
-                Vec::new(),
-            ),
-        )
-    }
 
     #[test]
     fn episode_grab_from_season_pack_keeps_episode_target() {
-        let session = series_session(Target::Episode {
-            season: 1,
-            episode: 1,
-        });
-        let (_, target, _) =
-            correlate_grab_metadata(Some(&session), &Coverage::SeasonPack { season: 1 }, None);
-        assert_eq!(
-            target,
-            Some(Target::Episode {
-                season: 1,
-                episode: 1
-            })
-        );
-
-        let (_, target_multi, _) = correlate_grab_metadata(
-            Some(&session),
-            &Coverage::MultiSeason {
+        let episode = Target::Episode {
+            season: 3,
+            episode: 5,
+        };
+        for coverage in [
+            Coverage::SeasonPack { season: 3 },
+            Coverage::MultiSeason {
                 seasons: vec![1, 2, 3],
             },
-            None,
-        );
-        assert_eq!(
-            target_multi,
-            Some(Target::Episode {
-                season: 1,
-                episode: 1
-            })
-        );
+            Coverage::Episodes {
+                season: 3,
+                episodes: vec![1, 5],
+            },
+        ] {
+            assert_eq!(grab_target(episode, &coverage, None), Ok(episode));
+            assert_eq!(
+                grab_target(Target::Season { season: 3 }, &coverage, Some(episode)),
+                Ok(episode)
+            );
+        }
     }
 
     #[test]
-    fn season_grab_from_multi_season_keeps_requested_season() {
-        let session = series_session(Target::Season { season: 2 });
-        let (_, target, _) = correlate_grab_metadata(
-            Some(&session),
-            &Coverage::MultiSeason {
-                seasons: vec![1, 2, 3],
-            },
-            None,
-        );
-        assert_eq!(target, Some(Target::Season { season: 2 }));
-    }
-
-    #[test]
-    fn explicit_target_override_keeps_single_episode_from_season_pack() {
-        let session = series_session(Target::Season { season: 1 });
-        let (_, target, _) = correlate_grab_metadata(
-            Some(&session),
-            &Coverage::SeasonPack { season: 1 },
-            Some(Target::Episode {
-                season: 1,
-                episode: 5,
-            }),
-        );
-        assert_eq!(
-            target,
-            Some(Target::Episode {
-                season: 1,
-                episode: 5
-            })
-        );
+    fn season_grab_keeps_requested_season_instead_of_the_lead_episode() {
+        let season = Target::Season { season: 3 };
+        let merged = Coverage::Episodes {
+            season: 3,
+            episodes: (1..=12).collect(),
+        };
+        assert_eq!(grab_target(season, &merged, None), Ok(season));
+        let pack = Coverage::MultiSeason {
+            seasons: vec![1, 2, 3],
+        };
+        assert_eq!(grab_target(season, &pack, None), Ok(season));
+        let lead = Coverage::Episodes {
+            season: 3,
+            episodes: vec![1],
+        };
+        assert_eq!(grab_target(season, &lead, Some(season)), Ok(season));
+        let episode = Target::Episode {
+            season: 3,
+            episode: 7,
+        };
+        assert!(grab_target(season, &lead, Some(episode)).is_err());
+        assert!(grab_target(episode, &merged, Some(season)).is_err());
+        assert!(grab_target(season, &pack, Some(Target::Season { season: 1 })).is_err());
+        assert!(grab_target(season, &Coverage::SeasonPack { season: 1 }, None).is_err());
     }
 }

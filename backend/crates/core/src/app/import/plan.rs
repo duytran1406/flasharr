@@ -14,8 +14,8 @@ use std::path::{Component, Path, PathBuf};
 use super::{
     config::{ExistingTitleTarget, PlacementConfig},
     naming::{
-        classify, episode_file_name, episode_number_for_season, is_inside, movie_file_name,
-        movie_folder, safe_relative, season_folder, series_folder, FileKind,
+        classify, episode_file_name, episode_number, episode_number_for_season, is_inside,
+        movie_file_name, movie_folder, safe_relative, season_folder, series_folder, FileKind,
     },
 };
 use crate::{
@@ -168,10 +168,19 @@ pub fn plan_with_target_folder(
     match (media.kind, acquisition.target) {
         (MediaKind::Movie, _) => builder.movie(media, &candidates),
         (MediaKind::Series, Some(Target::Episode { season, episode })) => {
-            builder.episode(media, season, episode, &candidates);
+            // Only an explicit file selection may span seasons under an episode target.
+            if builder.external()
+                && !acquisition.plan.selected_files().is_empty()
+                && acquisition.files.len() > 1
+                && candidates.iter().any(|c| episode_number(&c.name).is_some())
+            {
+                builder.episodes(media, None, candidates);
+            } else {
+                builder.episode(media, season, episode, &candidates);
+            }
         }
         (MediaKind::Series, Some(Target::Season { season })) => {
-            builder.season(media, season, candidates);
+            builder.episodes(media, Some(season), candidates);
         }
         (MediaKind::Series, _) => return PlanOutcome::NotApplicable(NotApplicable::NoTarget),
     }
@@ -271,6 +280,13 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
+    fn external(&self) -> bool {
+        matches!(
+            self.acquisition.plan.current().map(|step| &step.executor),
+            Some(Executor::External { .. })
+        )
+    }
+
     /// Sorts the files into candidates, skipped and rejected files.
     fn classify_files(&mut self) -> Vec<Candidate> {
         let mut candidates = Vec::new();
@@ -324,6 +340,29 @@ impl Builder<'_> {
                 }),
             }
         }
+        // Magnet downloads can include siblings outside the user's file selection.
+        let selected = self.acquisition.plan.selected_files();
+        let target = self.acquisition.target.as_ref();
+        if self.external()
+            && (!selected.is_empty()
+                || (self.acquisition.files.len() > 1 && matches!(target, Some(Target::Episode { .. }))))
+        {
+            use crate::domain::release::file_select::select_torrent_file_indices;
+            let paths: Vec<_> = self.acquisition.files.iter().map(|f| f.name.clone()).collect();
+            match select_torrent_file_indices(&paths, target, selected) {
+                Ok(Some(indices)) => candidates.retain(|c| indices.contains(&c.index)),
+                Err(reason) => {
+                    for c in candidates.drain(..) {
+                        self.plan.rejected.push(Rejected {
+                            index: c.index,
+                            name: c.name,
+                            error: CoreError::invalid(reason.clone()),
+                        });
+                    }
+                }
+                Ok(None) => {}
+            }
+        }
         candidates
     }
 
@@ -363,31 +402,34 @@ impl Builder<'_> {
         self.add_move(&candidates[main], relative);
     }
 
-    /// Every video with an episode number of the wanted season is placed. Videos
-    /// without one, of another season, or that repeat an episode are skipped.
-    fn season(&mut self, media: &MediaRef, season: u32, candidates: Vec<Candidate>) {
-        let mut chosen: Vec<(u32, Candidate)> = Vec::new();
+    /// Only a season request supplies context for season-less file names.
+    fn episodes(&mut self, media: &MediaRef, season: Option<u32>, candidates: Vec<Candidate>) {
+        let mut chosen: Vec<((u32, u32), Candidate)> = Vec::new();
         for candidate in candidates {
-            let Some((found, episode)) = episode_number_for_season(&candidate.name, season) else {
+            let coordinates = match season {
+                Some(s) => episode_number_for_season(&candidate.name, s),
+                None => episode_number(&candidate.name),
+            };
+            let Some(pair @ (found, episode)) = coordinates else {
                 self.skip(candidate.index, candidate.name, SkipReason::NoEpisodeNumber);
                 continue;
             };
-            if found != season {
+            if season.is_some_and(|s| found != s) {
                 let reason = SkipReason::OtherSeason { found };
                 self.skip(candidate.index, candidate.name, reason);
                 continue;
             }
-            match chosen.iter().position(|(seen, _)| *seen == episode) {
-                None => chosen.push((episode, candidate)),
+            match chosen.iter().position(|(seen, _)| *seen == pair) {
+                None => chosen.push((pair, candidate)),
                 Some(at) if candidate.size > chosen[at].1.size => {
-                    let loser = std::mem::replace(&mut chosen[at], (episode, candidate)).1;
-                    self.skip_duplicate(loser, season, episode);
+                    let loser = std::mem::replace(&mut chosen[at], (pair, candidate)).1;
+                    self.skip_duplicate(loser, found, episode);
                 }
-                Some(_) => self.skip_duplicate(candidate, season, episode),
+                Some(_) => self.skip_duplicate(candidate, found, episode),
             }
         }
         chosen.sort_by_key(|(_, candidate)| candidate.index);
-        for (episode, candidate) in chosen {
+        for ((season, episode), candidate) in chosen {
             let relative = self.episode_path(media, season, episode, &candidate.ext);
             self.add_move(&candidate, relative);
         }
@@ -437,7 +479,16 @@ impl Builder<'_> {
             });
             return;
         }
-        let source = self.source_dir.join(&candidate.relative);
+        // qBittorrent reports the file itself as content_path for a single file.
+        let source = if self.acquisition.files.len() == 1
+            && self.acquisition.files[0].tracking.is_some()
+            && self.source_dir.ends_with(&candidate.relative)
+            && self.external()
+        {
+            self.source_dir.to_path_buf()
+        } else {
+            self.source_dir.join(&candidate.relative)
+        };
         let link_source = self.link_source(&source);
         self.plan.moves.push(PlannedMove {
             index: candidate.index,

@@ -221,6 +221,48 @@ fn a_title_with_a_slash_stays_one_folder_level() {
 }
 
 #[test]
+fn seasonless_anime_pack_and_episode_use_the_requested_season() {
+    let names: Vec<_> = (1..=12)
+        .map(|ep| format!("[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - {ep:02} [1080p][Multiple Subtitle].mkv"))
+        .collect();
+    let files: Vec<_> = names.iter().map(|name| (name.as_str(), 100)).collect();
+    let mut acq = acquisition(
+        "pack",
+        Some(media(
+            MediaKind::Series,
+            "Chi's Sweet Adventure",
+            Some(2016),
+        )),
+        Some(Target::Season { season: 3 }),
+        &files,
+    );
+    acq.plan = StepPlan::new(vec![Executor::External {
+        client: ClientId::new("qbit").unwrap(),
+    }])
+    .unwrap();
+    let run = |a: &Acquisition| {
+        planned(plan(
+            a,
+            Path::new("/downloads/pack"),
+            &config(LinkKind::Hardlink),
+        ))
+    };
+    let pack = run(&acq);
+    assert_eq!(pack.moves.len(), 12);
+    for (i, file) in pack.moves.iter().enumerate() {
+        assert!(file.target.ends_with(format!(
+            "Season 3/Chi's Sweet Adventure (2016) - S03E{:02}.mkv",
+            i + 1
+        )));
+    }
+    acq.target = Some(Target::Episode {
+        season: 3,
+        episode: 7,
+    });
+    assert_eq!(run(&acq).moves, [pack.moves[6].clone()]);
+}
+
+#[test]
 fn an_episode_goes_to_its_season_folder() {
     let acq = acquisition(
         "a1",
@@ -629,4 +671,79 @@ fn plan_with_target_folder_supports_multi_root_and_rejects_escaped_folders() {
             Path::new("/media/TV/Solo Leveling (2024)/Season 1/Solo Leveling (2024) - S01E03.mkv")
         );
     }
+}
+
+#[test]
+fn external_episode_pack_places_selected_files_by_season_and_episode_not_size() {
+    use crate::domain::acquisition::{AcquisitionFileState, AcquisitionFileTracking};
+    let mut acq = acquisition(
+        "pack",
+        Some(media(MediaKind::Series, "Show", None)),
+        Some(Target::Episode {
+            season: 1,
+            episode: 1,
+        }),
+        &[
+            ("S01E01.avi", 90),
+            ("S02E01.avi", 80),
+            ("S02E08.avi", 120),
+            ("S02E13.avi", 99),
+            ("S02E13.small.avi", 50),
+            ("S03E01.avi", 300),
+            ("unlabelled.avi", 400),
+        ],
+    );
+    acq.plan = StepPlan::new(vec![Executor::External {
+        client: ClientId::new("qbit").unwrap(),
+    }])
+    .unwrap();
+    for (index, file) in acq.files.iter_mut().enumerate() {
+        file.tracking = Some(AcquisitionFileTracking {
+            index: Some(index),
+            done_bytes: file.size_bytes.unwrap(),
+            selected: index != 5,
+            ready: index != 5,
+            state: AcquisitionFileState::Downloaded,
+            error: None,
+            ticket: None,
+            import_started_at: None,
+        });
+    }
+    let run = |a: &Acquisition| {
+        planned(plan(
+            a,
+            Path::new("/downloads/pack"),
+            &config(LinkKind::Hardlink),
+        ))
+    };
+    let single_episode = run(&acq);
+    assert_eq!(single_episode.moves.len(), 1);
+    assert_eq!(single_episode.moves[0].index, 0);
+    acq.plan.set_selected_files(acq.files.iter().map(|f| f.name.clone()).collect());
+    let result = run(&acq);
+    assert_eq!(result.moves.len(), 4);
+    for (i, file) in result.moves.iter().enumerate() {
+        assert_eq!(file.index, i);
+        let season = if i == 0 { 1 } else { 2 };
+        assert_eq!(
+            file.target,
+            PathBuf::from(format!(
+                "/media/TV/Show/Season {season}/Show - {}",
+                file.name
+            ))
+        );
+    }
+    acq.plan.set_selected_files(vec!["Pack/S02E13.avi".into()]);
+    let subset = run(&acq);
+    assert_eq!(subset.moves, [result.moves[3].clone()]);
+    acq.plan.set_selected_files(vec!["missing.avi".into()]);
+    assert!(run(&acq).moves.is_empty());
+    acq.plan.set_selected_files(vec![]);
+    acq.files.truncate(1);
+    let single = planned(plan(
+        &acq,
+        Path::new("/downloads/S01E01.avi"),
+        &config(LinkKind::Hardlink),
+    ));
+    assert_eq!(single.moves[0].source, Path::new("/downloads/S01E01.avi"));
 }

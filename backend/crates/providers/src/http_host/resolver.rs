@@ -209,6 +209,8 @@ impl HttpHostResolver {
             expires_at: Some(expiry()),
             reusable: probe.reusable,
             checksum: None,
+            headers: Vec::new(),
+            stream_kind: flasharr_core::ports::DirectLinkKind::File,
         })
     }
 

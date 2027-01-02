@@ -1113,7 +1113,7 @@
     }
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     :global(.ops-page) .wanted-toolbar {
       padding-inline: var(--cui-space-sm);
     }

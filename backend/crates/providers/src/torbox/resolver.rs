@@ -224,6 +224,8 @@ impl TorBoxResolver {
                 // Debrid CDN links serve repeated range requests until expiry.
                 reusable: true,
                 checksum: None,
+                headers: Vec::new(),
+                stream_kind: flasharr_core::ports::DirectLinkKind::File,
             });
         }
         Ok(links)
@@ -294,6 +296,8 @@ impl LinkResolver for TorBoxResolver {
             // Debrid CDN links serve repeated range requests until expiry.
             reusable: true,
             checksum: None,
+            headers: Vec::new(),
+            stream_kind: flasharr_core::ports::DirectLinkKind::File,
         })
     }
 

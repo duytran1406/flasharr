@@ -474,3 +474,12 @@ body.sidebar-collapsed {
     transition: none;
   }
 }
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-sidebar,
+  .glass-header {
+    background: var(--cui-surface-1);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

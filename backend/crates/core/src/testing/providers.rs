@@ -303,6 +303,8 @@ mod tests {
             expires_at: None,
             reusable: false,
             checksum: None,
+            headers: Vec::new(),
+            stream_kind: crate::ports::DirectLinkKind::File,
         };
         assert!(resolver.refresh(&link).await.is_err());
         resolver.release(&file("https://host/a")).await.unwrap();

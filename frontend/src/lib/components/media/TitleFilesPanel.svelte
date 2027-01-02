@@ -1,8 +1,7 @@
 <script lang="ts">
   import {
     ArrowLeftRight,
-    AudioLines,
-    Captions,
+    Languages,
     Copy,
     FilePenLine,
     FolderInput,
@@ -10,7 +9,6 @@
     HardDrive,
     Plus,
     RefreshCw,
-    Search,
     TextSearch,
     Trash2,
     X,
@@ -19,7 +17,6 @@
   import type { ImportedFileDto } from '$lib/api/generated/ImportedFileDto';
   import type { LibraryFileDto } from '$lib/api/generated/LibraryFileDto';
   import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
-  import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
   import TabIndicator from '$lib/components/ui/TabIndicator.svelte';
   import { formatDiskSize } from '$lib/stores/arr';
   import { capabilities } from '$lib/stores/capabilities.svelte';
@@ -37,6 +34,7 @@
     tmdbId?: number | null;
     mode?: FilesModalMode;
     inModal?: boolean;
+    onCloseParentModal?: () => void;
     onChooseRelease?: (target?: { season?: number; episode?: number }) => void;
     onFilesChanged?: () => void;
   }
@@ -47,6 +45,7 @@
     tmdbId = null,
     mode = $bindable<FilesModalMode>('files'),
     inModal = false,
+    onCloseParentModal,
     onChooseRelease,
     onFilesChanged,
   }: Props = $props();
@@ -60,7 +59,6 @@
   let lastImported = $state<ImportedFileDto[] | null>(null);
 
   let deletingFile = $state<LibraryFileDto | null>(null);
-  let subtitleFile = $state<LibraryFileDto | null>(null);
 
   let previousTitleId: number | null = null;
   $effect(() => {
@@ -72,7 +70,6 @@
       importFiles = [];
       lastImported = null;
       deletingFile = null;
-      subtitleFile = null;
     }
   });
 
@@ -86,6 +83,38 @@
       !folderInvalid &&
       (importFolder.trim().length > 0 || importFiles.length > 0),
   );
+
+  function openFileSubtitles(file: LibraryFileDto) {
+    onCloseParentModal?.();
+    const scopeLabel = formatFileScope(file);
+    dubbingStore.openSubtitleHub({
+      title: isSeries ? `${title} · ${scopeLabel}` : title,
+      fileId: file.id,
+      movieId: !isSeries ? controller.titleId : null,
+      tmdbId,
+      seriesId: isSeries ? controller.titleId : null,
+      season: isSeries ? (file.season ?? null) : null,
+      episode: isSeries ? (file.episodes[0] ?? null) : null,
+      hasFile: true,
+      canonicalPath: file.absolute_path,
+      mediaType: isSeries ? 'tv' : 'movie',
+      dubbingScope:
+        controller.titleId !== null
+          ? isSeries
+            ? {
+                scope: 'episode',
+                scopeRef: `ep:${file.id}`,
+                fallbackTitle: `${title} · ${scopeLabel}`,
+              }
+            : {
+                scope: 'movie',
+                scopeRef: `movie:${controller.titleId}`,
+                fallbackTitle: `${title} · ${file.relative_path}`,
+                fileId: file.id,
+              }
+          : null,
+    });
+  }
 
   function formatFileScope(file: LibraryFileDto): string {
     if (!isSeries || file.season === null) return 'Movie File';
@@ -401,16 +430,8 @@
             : 'Monitoring is off. You can still search for a release or import a file from disk.'}
         </p>
         <div class="empty-actions">
-          <Button
-            variant="primary"
-            loading={controller.searching}
-            disabled={controller.searching}
-            onclick={() => controller.autoSearch()}
-            ><Search size={18} aria-hidden="true" />
-            {isSeries ? 'Auto-Search Missing Episodes' : 'Auto-Search Release Now'}
-          </Button>
           {#if onChooseRelease}
-            <Button size="sm" variant="secondary" onclick={() => onChooseRelease()}
+            <Button size="sm" variant="primary" onclick={() => onChooseRelease()}
               ><TextSearch size={18} aria-hidden="true" />
               Choose Release (Smart Search)
             </Button>
@@ -442,9 +463,25 @@
             </div>
 
             <div class="file-actions">
-              <Button size="sm" variant="ghost" onclick={() => (subtitleFile = file)}
-                ><Captions size={18} aria-hidden="true" />
-                Subtitles
+              <Button
+                size="sm"
+                variant="ghost"
+                onclick={() => {
+                  onCloseParentModal?.();
+                  if (capabilities.has('dubbing') && controller.titleId !== null) {
+                    void dubbingStore.openForScope(
+                      isSeries ? 'episode' : 'movie',
+                      isSeries ? `ep:${file.id}` : `movie:${controller.titleId}`,
+                      `${title} · ${formatFileScope(file)}`,
+                      isSeries ? undefined : { fileId: file.id },
+                    );
+                  } else {
+                    openFileSubtitles(file);
+                  }
+                }}
+              >
+                <Languages size={16} aria-hidden="true" />
+                Localization
               </Button>
               {#if onChooseRelease}
                 <Button
@@ -478,18 +515,6 @@
             {/if}
             <span class="spec-chip">{formatDiskSize(file.size_bytes)}</span>
             <span class="spec-chip">{formatPlacedKind(file.placed_kind)}</span>
-            {#if file.resolution}
-              <span class="spec-chip">{file.resolution}</span>
-            {/if}
-            {#if file.video_codec}
-              <span class="spec-chip">{file.video_codec}</span>
-            {/if}
-            {#each file.hdr_flags as hdr (hdr)}
-              <span class="spec-chip is-hdr">{hdr}</span>
-            {/each}
-            {#if file.audio_codec}
-              <span class="spec-chip">{file.audio_codec}</span>
-            {/if}
             {#if file.release_group}
               <span class="spec-chip">Group: {file.release_group}</span>
             {/if}
@@ -514,24 +539,9 @@
             <MediaTracksBadges
               fileId={file.id}
               hasFile
+              compact
               dubbingPath={file.absolute_path}
-              onOpenModal={() => (subtitleFile = file)}
             />
-            {#if capabilities.has('dubbing') && controller.titleId !== null}
-              <Button
-                variant="ghost"
-                size="sm"
-                onclick={() =>
-                  void dubbingStore.openForScope(
-                    isSeries ? 'episode' : 'movie',
-                    isSeries ? `ep:${file.id}` : `movie:${controller.titleId}`,
-                    `${title} · ${formatFileScope(file)}`,
-                    isSeries ? undefined : { fileId: file.id },
-                  )}
-              >
-                <AudioLines size={14} aria-hidden="true" /> Vietnamese Dub
-              </Button>
-            {/if}
           </div>
         </article>
       {/each}
@@ -547,19 +557,6 @@
   monitored={controller.monitored}
   onCancel={() => (deletingFile = null)}
   onConfirm={confirmDeleteFile}
-/>
-
-<SubtitleModal
-  open={subtitleFile !== null}
-  onClose={() => (subtitleFile = null)}
-  title={subtitleFile ? (isSeries ? `${title} · ${formatFileScope(subtitleFile)}` : title) : title}
-  fileId={subtitleFile?.id ?? null}
-  movieId={!isSeries ? controller.titleId : null}
-  {tmdbId}
-  seriesId={isSeries ? controller.titleId : null}
-  season={isSeries ? (subtitleFile?.season ?? null) : null}
-  episode={isSeries ? (subtitleFile?.episodes[0] ?? null) : null}
-  hasFile={subtitleFile !== null}
 />
 
 <style>
@@ -829,9 +826,6 @@
     font-family: var(--cui-font-mono);
     font-size: var(--cui-text-xs);
     color: var(--cui-text-secondary);
-  }
-  .spec-chip.is-hdr {
-    color: var(--cui-warning);
   }
   .spec-date {
     margin-inline-start: auto;

@@ -209,8 +209,8 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
 
     const { body } = render(DubbingQueueTable, { props: baseProps(batches) });
 
-    expect(body).toContain('Showing 1–8 of 10 items (12 jobs)');
-    expect(body).toContain('Page 1 of 2');
+    expect(body).toContain('Showing 1–10 of 10 items (12 jobs)');
+    expect(body).toContain('Page 1 of 1');
     expect(body).toContain('Andor Season 1');
     expect(body).toContain('1 running');
     expect(body).toContain('1 action');
@@ -557,7 +557,7 @@ describe('DubbingQueueTable redesign & hold-to-confirm safety', () => {
 
     // Layout mounts read-only DubbingJobModal for viewers and keeps DubbingCueReviewModal mounted outside !isViewer
     expect(layoutSrc).toContain('DubbingJobModal');
-    expect(layoutSrc).toContain("dubbingStore.uiMode === 'tracker'");
+    expect(layoutSrc).toContain("dubbingStore.activeSurface === 'tracker'");
     expect(cueReviewSrc).toContain('authStore.isViewer');
 
     try {

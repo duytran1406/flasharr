@@ -32,7 +32,10 @@ use flasharr_core::{
 use reqwest::{Client, Url};
 
 use crate::common::{
-    http::{build_client, HttpProfile, RedirectRule},
+    http::{
+        build_client_with_options, ClientBuildOptions, EgressRoute, HttpProfile, RedirectRule,
+        TransportMode,
+    },
     net_guard::{fetch_checked, FetchPolicy},
 };
 
@@ -225,7 +228,14 @@ impl TrackerHttp {
             user_agent: USER_AGENT,
             redirects: RedirectRule::SameOriginOnly,
         };
-        let client = build_client(&profile)?;
+        let client = build_client_with_options(
+            &profile,
+            &ClientBuildOptions {
+                transport: TransportMode::ApiH2,
+                egress: EgressRoute::EnvVpnProxy,
+                dns_guard: None,
+            },
+        )?;
         Ok(Self {
             inner: Arc::new(TrackerHttpInner {
                 provider,
@@ -250,7 +260,33 @@ impl TrackerHttp {
     }
 
     pub(crate) async fn fetch_text(&self, url: &Url) -> Result<String, CoreError> {
+        let reg = crate::common::circuit_breaker::ProviderTelemetryRegistry::global();
+        let breaker_key = match (url.host_str(), url.port()) {
+            (Some(h), Some(p)) => format!("{}:{h}:{p}", self.inner.provider),
+            (Some(h), None) => format!("{}:{h}", self.inner.provider),
+            _ => self.inner.provider.to_owned(),
+        };
+        if self.inner.strict_public_ips {
+            if let Some(ip) = url
+                .host_str()
+                .and_then(|h| h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok())
+            {
+                if crate::common::net_guard::is_disallowed_ip(ip) {
+                    return Err(CoreError::invalid(format!(
+                        "{}: target is a private address",
+                        self.inner.provider
+                    )));
+                }
+            }
+        }
+        if reg.is_provider_cooling(&breaker_key) {
+            return Err(CoreError::unavailable(format!(
+                "{}: temporarily cooling down after repeated errors",
+                self.inner.provider
+            )));
+        }
         self.inner.pacer.acquire().await?;
+        let started = std::time::Instant::now();
         let policy = FetchPolicy {
             allow_private_origin: (!self.inner.strict_public_ips).then_some(&self.inner.base),
             allow_cross_origin: false,
@@ -261,6 +297,23 @@ impl TrackerHttp {
         let fetched = match fetch_checked(url.as_str(), &policy).await {
             Ok(fetched) => fetched,
             Err(error) => {
+                let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let msg = error.message();
+                let status = parse_anime_http_status(msg);
+                let is_to = msg.contains("timed out");
+                if !matches!(error.class(), ErrorClass::Invalid) {
+                    reg.record_provider_outcome(
+                        &breaker_key,
+                        ms,
+                        0,
+                        status,
+                        is_to,
+                        status.is_none() && !is_to,
+                    );
+                }
+                if let (Some(host), Some(code)) = (url.host_str(), status) {
+                    reg.record_host_status(host, code);
+                }
                 let classified = classify_fetch_error(self.inner.provider, error);
                 if let ErrorClass::RateLimited { retry_after } = classified.class() {
                     self.inner.pacer.record_rate_limit(*retry_after);
@@ -268,6 +321,11 @@ impl TrackerHttp {
                 return Err(classified);
             }
         };
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        reg.record_provider_outcome(&breaker_key, ms, 1, None, false, false);
+        if let Some(host) = url.host_str() {
+            reg.record_host_status(host, 200);
+        }
         String::from_utf8(fetched.bytes).map_err(|_| {
             CoreError::unavailable(format!(
                 "{}: response body is not valid UTF-8",
@@ -570,6 +628,15 @@ fn decode_entity(entity: &str) -> Option<char> {
         _ if entity.starts_with('#') => entity[1..].parse::<u32>().ok().and_then(char::from_u32),
         _ => None,
     }
+}
+
+fn parse_anime_http_status(msg: &str) -> Option<u16> {
+    let idx = msg.find("HTTP ")?;
+    let digits: String = msg[idx + 5..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse::<u16>().ok()
 }
 
 #[cfg(test)]

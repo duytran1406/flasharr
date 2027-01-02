@@ -687,7 +687,7 @@
       font-variant-numeric: tabular-nums;
     }
   }
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .collection-grid-container {
       gap: var(--cui-space-md);
     }

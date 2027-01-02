@@ -22,7 +22,8 @@ use serde::Deserialize;
 
 use crate::http::{
     dto::system_doctor::{
-        DoctorCheckDto, DoctorStatusDto, DoctorSummaryDto, SeedingTorrentDto, SystemDoctorReportDto,
+        DoctorCheckDto, DoctorStatusDto, DoctorSummaryDto, HostTelemetryDto, ProviderTelemetryDto,
+        SeedingTorrentDto, SystemDoctorReportDto, SystemTelemetryDto,
     },
     error::{ApiError, ErrorCode},
     extract::ApiQuery,
@@ -90,6 +91,7 @@ pub async fn doctor(
     .map_err(|_| ApiError::new(ErrorCode::Failed, "System Doctor filesystem probe failed."))?;
 
     checks.extend(check_providers(state.dubbing.as_deref(), config, query.live).await);
+    checks.extend(check_circuit_breakers());
 
     let seeding: Vec<SeedingTorrentDto> = state
         .engine
@@ -132,12 +134,14 @@ pub async fn doctor(
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
         .unwrap_or(0);
 
+    let telemetry = collect_provider_telemetry();
     Ok(Json(SystemDoctorReportDto {
         overall_status,
         checked_at_ms,
         summary: DoctorSummaryDto { ok, warn, fail },
         seeding,
         checks,
+        telemetry,
     }))
 }
 
@@ -456,11 +460,7 @@ async fn check_providers(
         out.push(check);
     }
 
-    out.push(build_plugin_health_check(
-        statuses,
-        live,
-        plugins_timed_out,
-    ));
+    out.push(build_plugin_health_check(statuses, live, plugins_timed_out));
     out
 }
 
@@ -506,10 +506,7 @@ fn build_plugin_health_check(
                     .map(|ms| format!(" ({ms}ms)"))
                     .unwrap_or_default();
                 if check.status.healthy {
-                    format!(
-                        "{} ({}): OK{latency_suffix}",
-                        inst.name, inst.plugin
-                    )
+                    format!("{} ({}): OK{latency_suffix}", inst.name, inst.plugin)
                 } else {
                     unhealthy_count += 1;
                     format!(
@@ -525,7 +522,8 @@ fn build_plugin_health_check(
 
     let mut detail = summary_lines.join(" | ");
     if timed_out {
-        detail = format!("Outer live probe timeout (12s) reached; showing latest results. {detail}");
+        detail =
+            format!("Outer live probe timeout (12s) reached; showing latest results. {detail}");
     }
 
     if unhealthy_count > 0 || timed_out {
@@ -704,6 +702,89 @@ fn detect_linux_fstype(target: &Path) -> Option<String> {
     best_fs
 }
 
+///  — provider/host circuit-breaker & egress telemetry (ADR-0021).
+pub async fn telemetry() -> Json<SystemTelemetryDto> {
+    let reg = flasharr_providers::common::circuit_breaker::ProviderTelemetryRegistry::global();
+    let providers = collect_provider_telemetry();
+    let hosts = reg
+        .snapshot_hosts()
+        .into_iter()
+        .map(|h| HostTelemetryDto {
+            host: h.host,
+            requests: h.requests,
+            http403: h.http403,
+            http502: h.http502,
+            other_errors: h.other_errors,
+            cooling: h.cooling,
+            cooldown_remaining_secs: h.cooldown_remaining_secs,
+        })
+        .collect();
+    let vpn_proxy_configured = flasharr_providers::common::http::vpn_proxy_url_from_env().is_some();
+    let egress_tag = flasharr_providers::common::http::egress_tag(
+        &flasharr_providers::common::http::EgressRoute::Direct,
+    );
+    Json(SystemTelemetryDto {
+        providers,
+        hosts,
+        vpn_proxy_configured,
+        egress_tag,
+    })
+}
+
+fn collect_provider_telemetry() -> Vec<ProviderTelemetryDto> {
+    flasharr_providers::common::circuit_breaker::ProviderTelemetryRegistry::global()
+        .snapshot_providers()
+        .into_iter()
+        .map(|p| ProviderTelemetryDto {
+            provider: p.provider,
+            requests: p.requests,
+            hits: p.hits,
+            misses: p.misses,
+            hit_rate: p.hit_rate,
+            p50_ms: p.p50_ms,
+            p95_ms: p.p95_ms,
+            http403: p.http403,
+            http502: p.http502,
+            timeouts: p.timeouts,
+            other_errors: p.other_errors,
+            cooling: p.cooling,
+            cooldown_remaining_secs: p.cooldown_remaining_secs,
+        })
+        .collect()
+}
+
+fn check_circuit_breakers() -> Vec<DoctorCheckDto> {
+    let cooling: Vec<ProviderTelemetryDto> = collect_provider_telemetry()
+        .into_iter()
+        .filter(|p| p.cooling)
+        .collect();
+    if cooling.is_empty() {
+        return Vec::new();
+    }
+    let detail = cooling
+        .iter()
+        .map(|p| {
+            format!(
+                "{} (cooldown {}s, 403={}, 502={}, timeouts={})",
+                p.provider, p.cooldown_remaining_secs, p.http403, p.http502, p.timeouts
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    vec![DoctorCheckDto {
+        id: "providers-circuit-breaker".to_owned(),
+        section: "Providers".to_owned(),
+        title: "Provider Circuit Breakers".to_owned(),
+        status: DoctorStatusDto::Warn,
+        message: format!("{} provider(s) currently cooling down.", cooling.len()),
+        fix: Some(
+            "Inspect GET /api/system/telemetry or wait for the automatic cooldown to expire."
+                .to_owned(),
+        ),
+        detail: Some(detail),
+    }]
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{
@@ -723,9 +804,7 @@ mod tests {
             settings::SettingsService,
         },
         domain::{time::Timestamp, CoreError},
-        ports::{
-            PluginInstanceRecord, PluginInstanceRepo, ProviderHealth, ProviderStatus,
-        },
+        ports::{PluginInstanceRecord, PluginInstanceRepo, ProviderHealth, ProviderStatus},
         testing::{
             FakeClock, InMemoryPluginInstanceRepo, InMemorySecretStore, InMemorySettingsRepo,
             SequentialIds,

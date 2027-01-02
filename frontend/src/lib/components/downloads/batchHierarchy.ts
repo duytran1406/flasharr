@@ -18,10 +18,12 @@ import type { DownloadTask, DownloadState } from '$lib/stores/downloads.svelte';
 import type { FileDto } from '$lib/api/generated/FileDto';
 import {
   matchesSourceFilter,
+  matchesStatusFilter,
   taskSource,
   type BatchGroup,
   type DisplayRow,
   type SourceFilter,
+  type StatusFilter,
 } from './downloadsHelpers';
 import { aggregateQueueSource } from './mediaQueue';
 
@@ -64,8 +66,12 @@ export interface SeasonSubGroup {
   label: string;
   /** Sorted episode / pack leaf items in this season. */
   episodes: BatchSubItem[];
+  itemSummaryLabel: string;
   /** Deduplicated underlying DownloadTasks belonging to this season. */
   downloads: DownloadTask[];
+  /** Parent acquisition metrics, distinct from verified file telemetry below. */
+  jobs: RollupMetrics;
+  actionTaskIds?: string[];
   /** Number of leaf items in this season. */
   totalItems: number;
   totalSize: number;
@@ -76,6 +82,7 @@ export interface SeasonSubGroup {
   activeCount: number;
   completedCount: number;
   failedCount: number;
+  cancelledCount: number;
   pausedCount: number;
   queuedCount: number;
   createdAt: string;
@@ -90,6 +97,7 @@ interface RollupMetrics {
   activeCount: number;
   completedCount: number;
   failedCount: number;
+  cancelledCount: number;
   pausedCount: number;
   queuedCount: number;
   createdAt: string;
@@ -358,7 +366,7 @@ export interface ParsedTvCoordinates {
  * Parse TV series coordinates (`seriesTitle`, `season`, `episode`, `episodeTitle`)
  * from explicit task metadata + release/file naming conventions.
  */
-export function parseTvFromName(rawName: string): ParsedTvCoordinates | null {
+export function parseTvFromName(rawName: string, fallbackSeason = 1): ParsedTvCoordinates | null {
   const base = baseNameOf(rawName);
   if (!base || PLACEHOLDER_TITLE_RE.test(base)) return null;
   const noExt = base.replace(GENERIC_EXT_RE, '');
@@ -372,7 +380,7 @@ export function parseTvFromName(rawName: string): ParsedTvCoordinates | null {
       return {
         isTv: true,
         seriesTitle,
-        season: 1,
+        season: fallbackSeason,
         episode,
         episodeTitle: null,
       };
@@ -462,7 +470,7 @@ export function parseTvFromName(rawName: string): ParsedTvCoordinates | null {
       return {
         isTv: true,
         seriesTitle: stripTrailingYearIfNeeded(prefix) || prefix,
-        season: 1,
+        season: fallbackSeason,
         episode: Number(tapMatch[1]),
       };
     }
@@ -661,18 +669,20 @@ function rollupTasks(tasks: DownloadTask[]): RollupMetrics {
   let activeCount = 0;
   let completedCount = 0;
   let failedCount = 0;
+  let cancelledCount = 0;
   let pausedCount = 0;
   let queuedCount = 0;
   let totalSize = 0;
   let downloaded = 0;
   let speed = 0;
   let weightedProgressSum = 0;
-  let earliestCreated = unique[0]?.created_at || new Date(0).toISOString();
+  let latestCreated = unique[0]?.created_at || new Date(0).toISOString();
 
   for (const task of unique) {
-    const state = task.state;
+    const state = leafStatus(task);
     if (state === 'COMPLETED') completedCount++;
-    else if (state === 'FAILED' || state === 'CANCELLED' || state === 'SKIPPED') failedCount++;
+    else if (state === 'CANCELLED') cancelledCount++;
+    else if (state === 'FAILED' || state === 'SKIPPED') failedCount++;
     else if (
       state === 'DOWNLOADING' ||
       state === 'STARTING' ||
@@ -695,8 +705,8 @@ function rollupTasks(tasks: DownloadTask[]): RollupMetrics {
     }
     weightedProgressSum += Math.min(100, Math.max(0, task.progress || 0));
 
-    if (task.created_at && task.created_at < earliestCreated) {
-      earliestCreated = task.created_at;
+    if (task.created_at && task.created_at > latestCreated) {
+      latestCreated = task.created_at;
     }
   }
 
@@ -716,10 +726,192 @@ function rollupTasks(tasks: DownloadTask[]): RollupMetrics {
     activeCount,
     completedCount,
     failedCount,
+    cancelledCount,
     pausedCount,
     queuedCount,
-    createdAt: earliestCreated,
+    createdAt: latestCreated,
   };
+}
+
+/** A file may span several episodes, duplicate an episode, or have no episode number. */
+function episodeSummary(items: BatchSubItem[]): string {
+  const episodes = new Set<string>();
+  let other = 0;
+  for (const { season, episode, episodeEnd } of items) {
+    if (episode == null) {
+      other++;
+      continue;
+    }
+    episodes.add(`${season}:${episode}`);
+    for (let n = episode + 1; n <= (episodeEnd ?? episode); n++) episodes.add(`${season}:${n}`);
+  }
+  const count = episodes.size;
+  const files = other === 1 ? 'file' : 'files';
+  if (!count) return `${other} ${files}`;
+  return `${count} ${count === 1 ? 'episode' : 'episodes'}${other ? ` · ${other} other ${files}` : ''}`;
+}
+
+function seriesSummary(seasons: SeasonSubGroup[]): string {
+  const count = seasons.length;
+  return `${count} ${count === 1 ? 'season' : 'seasons'} · ${episodeSummary(seasons.flatMap((s) => s.episodes))}`;
+}
+
+function matchingLeaves(
+  items: BatchSubItem[], tasks: DownloadTask[], matches: (state: string) => boolean,
+): BatchSubItem[] {
+  const selected = items.filter(({ task }) => matches(leafStatus(task)));
+  const knownIds = new Set(selected.map(({ task }) => task.id));
+  for (const task of tasks) {
+    if (!matches(task.state) || knownIds.has(task.id)) continue;
+    // Only job-level evidence for this state; do not assign it to individual files.
+    selected.push({ key: task.id, label: baseNameOf(task.filename), sublabel: null, task, size: task.size });
+  }
+  return selected;
+}
+
+function filteredSummary(items: BatchSubItem[], parents: DownloadTask[]) {
+  const tasks = items.map(({ task }) => task);
+  const ids = new Set(tasks.map(({ id }) => id));
+  const downloads = parents.filter(({ id }) => ids.has(id));
+  const actionTaskIds = [...new Set(items.filter((item) => !item.isPackFile).map(({ task }) => task.id))];
+  return {
+    ...rollupTasks(tasks),
+    downloads,
+    actionTaskIds,
+    failedCount: new Set(tasks.filter((task) => leafStatus(task) === 'FAILED').map(({ id }) => id)).size,
+  };
+}
+
+function filterBatchGroup(group: BatchGroup, status: StatusFilter): BatchGroup[] {
+  const matches = (state: string) => matchesStatusFilter(status, state);
+  if (group.hierarchyKind !== 'series') {
+    const subItems = matchingLeaves(group.subItems ?? [], group.downloads, matches);
+    if (!subItems.length) return [];
+    return [{
+      ...group,
+      ...filteredSummary(subItems, group.downloads),
+      subItems,
+      totalItems: new Set(subItems.map(({ task }) => task.id)).size,
+      itemSummaryLabel: `${subItems.length} ${subItems.length === 1 ? 'item' : 'items'}`,
+    }];
+  }
+
+  // Attribute a job-only match to its requested season, not every season in its manifest.
+  const matchedIds = new Set(group.seasons?.flatMap((season) => season.episodes
+    .filter(({ task }) => matches(leafStatus(task)))
+    .map(({ task }) => task.id)));
+  const fallbackSeason = new Map<string, number>();
+  for (const season of group.seasons ?? []) {
+    for (const task of season.downloads) {
+      if (!matches(task.state) || matchedIds.has(task.id)) continue;
+      const targetSeason = task.target?.kind === 'season' || task.target?.kind === 'episode'
+        ? task.target.season : null;
+      if (!fallbackSeason.has(task.id) || targetSeason === season.season) {
+        fallbackSeason.set(task.id, season.season);
+      }
+    }
+  }
+  const seasons = (group.seasons ?? []).flatMap((season) => {
+    const episodes = matchingLeaves(
+      season.episodes, season.downloads.filter(({ id }) => fallbackSeason.get(id) === season.season), matches,
+    );
+    if (!episodes.length) return [];
+    const { downloads, actionTaskIds, ...metrics } = filteredSummary(episodes, season.downloads);
+    return [{
+      ...season,
+      ...metrics,
+      jobs: metrics,
+      episodes,
+      downloads,
+      actionTaskIds,
+      itemSummaryLabel: episodeSummary(episodes),
+      totalItems: episodes.length,
+    }];
+  });
+  if (!seasons.length) return [];
+  const summary = filteredSummary(seasons.flatMap(({ episodes }) => episodes), group.downloads);
+  return [{ ...group, ...summary, seasons, totalItems: summary.downloads.length, itemSummaryLabel: seriesSummary(seasons) }];
+}
+
+export function filterBatchGroups(
+  groups: BatchGroup[],
+  query: string,
+  statusFilter: StatusFilter,
+): BatchGroup[] {
+  let list = statusFilter === 'ALL' ? groups : groups.flatMap((group) => filterBatchGroup(group, statusFilter));
+  const q = query.trim().toLowerCase();
+  if (q) {
+    list = list.filter(
+      (group) =>
+        group.batchName.toLowerCase().includes(q) ||
+        group.downloads.some(
+          (task) =>
+            task.filename.toLowerCase().includes(q) ||
+            task.id.toLowerCase().includes(q) ||
+            (task.tmdb_title?.toLowerCase().includes(q) ?? false),
+        ) ||
+        (group.subItems?.some(
+          (sub) =>
+            sub.label.toLowerCase().includes(q) ||
+            (sub.sublabel?.toLowerCase().includes(q) ?? false),
+        ) ??
+          false) ||
+        (group.seasons?.some(
+          (season) =>
+            season.label.toLowerCase().includes(q) ||
+            season.episodes.some(
+              (ep) =>
+                ep.label.toLowerCase().includes(q) ||
+                (ep.sublabel?.toLowerCase().includes(q) ?? false),
+            ),
+        ) ??
+          false),
+    );
+  }
+  return list;
+}
+
+/** Menus and detail actions operate on acquisitions, never their projected files. */
+export function seasonToBatchGroup(series: BatchGroup, season: SeasonSubGroup): BatchGroup {
+  return {
+    ...season.jobs,
+    batchId: season.key,
+    batchName: `${series.batchName} · ${season.label}`,
+    hierarchyKind: 'series',
+    downloads: season.downloads,
+    actionTaskIds: season.actionTaskIds,
+    itemSummaryLabel: season.itemSummaryLabel,
+    totalItems: season.downloads.length,
+    totalSize: season.totalSize,
+    downloaded: season.downloaded,
+    progress: season.progress,
+    speed: season.speed,
+  };
+}
+
+export function failedTaskErrors(tasks: DownloadTask[]): string[] {
+  const errors = new Set<string>();
+  for (const task of tasks) {
+    const message = task.error_message?.trim();
+    if (task.state === 'FAILED' && message) errors.add(message);
+  }
+  return [...errors];
+}
+
+export function seasonFailure(season: SeasonSubGroup): string {
+  const failed = season.downloads.filter((task) => task.state === 'FAILED');
+  if (!failed.length) return '';
+  const errors = failedTaskErrors(failed);
+  const count = `${failed.length} ${failed.length === 1 ? 'job' : 'jobs'} failed`;
+  if (!errors.length) return count;
+  return `${count}: ${errors[0]}${errors.length > 1 ? ` (+${errors.length - 1} more)` : ''}`;
+}
+
+/** An acquisition state is not an independent file state. */
+export function leafStatus(task: DownloadTask): string {
+  return task.file_key && !task.file_state && !['COMPLETED', 'SKIPPED'].includes(task.state)
+    ? 'UNTRACKED'
+    : task.state;
 }
 
 export function formatSeasonLabel(season: number): string {
@@ -786,9 +978,11 @@ function analyzeTask(task: DownloadTask): AnalyzedTask {
     const episode =
       explicitTarget?.kind === 'episode'
         ? explicitTarget.episode
-        : task.tmdb_episode != null && (task.tmdb_episode > 0 || parsedTv?.episode == null)
-          ? task.tmdb_episode
-          : parsedTv?.episode;
+        : explicitTarget?.kind === 'season'
+          ? undefined
+          : task.tmdb_episode != null && (task.tmdb_episode > 0 || parsedTv?.episode == null)
+            ? task.tmdb_episode
+            : parsedTv?.episode;
 
     const rawSeriesName =
       task.tmdb_title?.trim() ||
@@ -849,14 +1043,15 @@ function confirmedCollectionId(task: DownloadTask): number | null {
 }
 
 /** Shared desktop/mobile row projection; unconfirmed movies have no batch wrapper. */
-export function titleGroupsToDisplayRows(groups: BatchGroup[]): DisplayRow[] {
+export function titleGroupsToDisplayRows(groups: BatchGroup[], status: StatusFilter = 'ALL'): DisplayRow[] {
   return groups.flatMap((group): DisplayRow[] =>
     group.hierarchyKind === 'movie'
       ? group.downloads.map((download) => ({
           id: download.id,
           kind: 'download',
           download,
-          subItems: group.subItems?.filter((item) => item.isPackFile),
+          showJob: status === 'ALL' || (group.actionTaskIds?.includes(download.id) ?? true),
+          subItems: group.subItems?.filter((item) => item.isPackFile && item.task.id === download.id),
         }))
       : [{ id: group.batchId, kind: 'batch', group }],
   );
@@ -968,9 +1163,6 @@ export function buildTitleBatchGroups(
 
     if (bucket.kind === 'series') {
       const seasons = buildSeriesSeasons(bucket.batchId, bucket.entries);
-      const totalEpisodes = seasons.reduce((sum, s) => sum + s.episodes.length, 0);
-      const seasonCount = seasons.length;
-      const itemSummaryLabel = `${seasonCount} ${seasonCount === 1 ? 'season' : 'seasons'} · ${totalEpisodes} ${totalEpisodes === 1 ? 'episode' : 'episodes'}`;
 
       groups.push({
         batchId: bucket.batchId,
@@ -979,7 +1171,7 @@ export function buildTitleBatchGroups(
         seasons,
         subItems: [],
         downloads: tasks,
-        itemSummaryLabel,
+        itemSummaryLabel: seriesSummary(seasons),
         totalItems: tasks.length,
         totalSize: batchRollup.totalSize,
         downloaded: batchRollup.downloaded,
@@ -989,6 +1181,7 @@ export function buildTitleBatchGroups(
         activeCount: batchRollup.activeCount,
         completedCount: batchRollup.completedCount,
         failedCount: batchRollup.failedCount,
+        cancelledCount: batchRollup.cancelledCount,
         pausedCount: batchRollup.pausedCount,
         queuedCount: batchRollup.queuedCount,
         createdAt: batchRollup.createdAt,
@@ -1022,6 +1215,7 @@ export function buildTitleBatchGroups(
         activeCount: batchRollup.activeCount,
         completedCount: batchRollup.completedCount,
         failedCount: batchRollup.failedCount,
+        cancelledCount: batchRollup.cancelledCount,
         pausedCount: batchRollup.pausedCount,
         queuedCount: batchRollup.queuedCount,
         createdAt: batchRollup.createdAt,
@@ -1032,13 +1226,24 @@ export function buildTitleBatchGroups(
   return groups;
 }
 
+function parseBatchFile(name: string, season?: number) {
+  const folder = name.match(/(?:^|[/\\])(?:season[ ._-]*|s)(\d{1,2})[/\\]/i);
+  const fallback = folder ? Number(folder[1]) : season;
+  const tv = parseTvFromName(name, fallback);
+  if (tv?.episode != null) return tv;
+  return parseEpisodeInSeasonPack(name, tv?.season ?? fallback ?? -1) ?? tv;
+}
+
 function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSubGroup[] {
   const bySeason = new Map<number, BatchSubItem[]>();
+  const seasonByTask = new Map<string, number | null>();
 
   const pushToSeason = (seasonNum: number, item: BatchSubItem) => {
     const list = bySeason.get(seasonNum) ?? [];
     list.push(item);
     bySeason.set(seasonNum, list);
+    const previous = seasonByTask.get(item.task.id);
+    seasonByTask.set(item.task.id, previous === undefined || previous === seasonNum ? seasonNum : null);
   };
 
   for (const entry of entries) {
@@ -1068,16 +1273,11 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
       for (let idx = 0; idx < videoFiles.length; idx++) {
         const file = videoFiles[idx]!;
         const fileTask = acquisitionFileToTask(task, file);
-        const parsedFileTv = parseTvFromName(file.name);
-        const fallbackSeason = parsedFileTv?.season ?? tv?.season ?? -1;
-        const fileTv =
-          parsedFileTv?.episode != null
-            ? parsedFileTv
-            : parseEpisodeInSeasonPack(file.name, fallbackSeason) ?? parsedFileTv;
-        const seasonNum = fileTv?.season ?? fallbackSeason;
+        const fileTv = parseBatchFile(file.name, tv?.season);
+        const seasonNum = fileTv?.season ?? tv?.season ?? -1;
         const epNum = fileTv?.episode;
         const label = formatEpisodeLabel(
-          seasonNum >= 0 ? seasonNum : undefined,
+          epNum != null && seasonNum >= 0 ? seasonNum : undefined,
           epNum,
           fileTv?.episodeEnd,
           fileTv?.episodeTitle,
@@ -1103,13 +1303,7 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
     }
 
     const singleFile = videoFiles.length === 1 ? videoFiles[0]! : null;
-    const rawFileTv = singleFile ? parseTvFromName(singleFile.name) : null;
-    const fileTv =
-      rawFileTv?.episode != null
-        ? rawFileTv
-        : singleFile && tv?.season != null
-          ? parseEpisodeInSeasonPack(singleFile.name, tv.season) ?? rawFileTv
-          : rawFileTv;
+    const fileTv = singleFile ? parseBatchFile(singleFile.name, tv?.season) : null;
     const useFileTv = tv?.episode == null && fileTv?.episode != null;
     const effectiveTv = useFileTv ? fileTv : tv;
     const seasonNum = effectiveTv?.season ?? tv?.season ?? -1;
@@ -1153,24 +1347,33 @@ function buildSeriesSeasons(batchId: string, entries: AnalyzedTask[]): SeasonSub
         entries.map((entry) => entry.task).filter((task) => acquisitionIds.has(task.id)),
       );
       const rollup = rollupTasks(leafTasks);
-      const seasonSpeed = rollup.speed > 0 ? rollup.speed : rollupTasks(seasonTasks).speed;
+      const jobs = rollupTasks(seasonTasks);
+      // A transfer can report aggregate progress even when none of its files do.
+      const whollyInSeason = seasonTasks.every(({ id }) => seasonByTask.get(id) === season);
+      const transfer =
+        whollyInSeason && jobs.totalSize > 0 && sortedEpisodes.every((ep) => ep.progressKnown === false)
+          ? jobs
+          : rollup;
       return {
         key: `${batchId}:s:${season}`,
         season,
         label: formatSeasonLabel(season),
         episodes: sortedEpisodes,
+        itemSummaryLabel: episodeSummary(sortedEpisodes),
         downloads: seasonTasks,
+        jobs,
         totalItems: sortedEpisodes.length,
-        totalSize: rollup.totalSize,
-        downloaded: rollup.downloaded,
-        progress: rollup.progress,
-        speed: seasonSpeed,
+        totalSize: transfer.totalSize,
+        downloaded: transfer.downloaded,
+        progress: transfer.progress,
+        speed: whollyInSeason ? jobs.speed : rollup.speed,
         source: rollup.source,
-        activeCount: rollup.activeCount,
+        activeCount: Math.max(rollup.activeCount, jobs.activeCount),
         completedCount: rollup.completedCount,
-        failedCount: rollup.failedCount,
-        pausedCount: rollup.pausedCount,
-        queuedCount: rollup.queuedCount,
+        failedCount: jobs.failedCount || rollup.failedCount,
+        cancelledCount: jobs.cancelledCount || rollup.cancelledCount,
+        pausedCount: Math.max(rollup.pausedCount, jobs.pausedCount),
+        queuedCount: Math.max(rollup.queuedCount, jobs.queuedCount),
         createdAt: rollup.createdAt,
       };
     });

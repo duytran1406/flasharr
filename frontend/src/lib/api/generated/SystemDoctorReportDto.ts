@@ -2,9 +2,10 @@
 import type { DoctorCheckDto } from "./DoctorCheckDto";
 import type { DoctorStatusDto } from "./DoctorStatusDto";
 import type { DoctorSummaryDto } from "./DoctorSummaryDto";
+import type { ProviderTelemetryDto } from "./ProviderTelemetryDto";
 import type { SeedingTorrentDto } from "./SeedingTorrentDto";
 
 /**
  * Full response body of `GET /api/system/doctor`.
  */
-export type SystemDoctorReportDto = { overall_status: DoctorStatusDto, checked_at_ms: number, summary: DoctorSummaryDto, seeding: Array<SeedingTorrentDto>, checks: Array<DoctorCheckDto>, };
+export type SystemDoctorReportDto = { overall_status: DoctorStatusDto, checked_at_ms: number, summary: DoctorSummaryDto, seeding: Array<SeedingTorrentDto>, checks: Array<DoctorCheckDto>, telemetry: Array<ProviderTelemetryDto>, };

@@ -201,11 +201,6 @@
   }
 
   function formatBatchStructure(group: BatchGroup): string {
-    if (group.hierarchyKind === 'series' && group.seasons && group.seasons.length > 0) {
-      const sc = group.seasons.length;
-      const epCount = group.seasons.reduce((acc, s) => acc + s.episodes.length, 0);
-      return `${sc} ${sc === 1 ? 'season' : 'seasons'} · ${epCount} ${epCount === 1 ? 'ep' : 'eps'}`;
-    }
     if (group.itemSummaryLabel) return group.itemSummaryLabel;
     return `${group.totalItems} ${group.totalItems === 1 ? 'item' : 'items'}`;
   }
@@ -930,7 +925,7 @@
             variant="danger"
             size="sm"
             onclick={() => onBatchAction('retry', detailsBatch)}
-            disabled={detailsBatch.failedCount === 0}
+            disabled={detailsBatch.failedCount === 0 || detailsBatch.actionTaskIds?.length === 0}
           >
             <RefreshCw size={14} aria-hidden="true" /> Retry Failed
           </Button>

@@ -448,3 +448,222 @@ fn episode_intent_accepts_only_target_episode_and_rejects_other_episodes_and_pac
     assert!(candidate_from_raw(&make_raw("Show.S01E03.1080p.WEB-DL.mkv"), &src, cid.clone(), &intent).is_none());
     assert!(candidate_from_raw(&make_raw("Show.S01.Complete.1080p.WEB-DL"), &src, cid, &intent).is_none());
 }
+
+#[test]
+fn id_matched_anime_fansub_without_season_tag_is_accepted_with_target_season() {
+    use crate::domain::media::{ExternalIds, MediaKind, MediaRef, Target};
+    let intent = SearchIntent {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds {
+                tmdb: Some(115785),
+                tvdb: Some(332463),
+                imdb: Some("tt6356032".to_owned()),
+            },
+            title: "Chi's Sweet Adventure".to_owned(),
+            year: Some(2016),
+        },
+        target: Target::Season { season: 3 },
+        aliases: Vec::new(),
+        season_episodes: Some(12),
+        collection: None,
+    };
+    let info_hash = crate::domain::InfoHash::parse(HASH_HEX).unwrap();
+    let make_raw = |name: &str| RawCandidate {
+        name: name.to_owned(),
+        file_name: Some(name.to_owned()),
+        size_bytes: Some(488_146_100),
+        locator: Locator::Torrent {
+            info_hash: Some(info_hash.clone()),
+            source: TorrentSource::Magnet {
+                uri: SensitiveUrl::new(format!("magnet:?xt=urn:btih:{HASH_HEX}")),
+            },
+        },
+        info_hash: Some(info_hash.clone()),
+        seeders: Some(4),
+        origin_label: Some("Torrentio".to_owned()),
+        cache_hint: None,
+        files: Vec::new(),
+    };
+    let src = SourceId::new("stremio-torrentio").unwrap();
+
+    let accepted = candidate_from_raw_for_source(
+        &make_raw(
+            "[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - 01 [1080p][Multiple Subtitle][BFAD7A8F].mkv",
+        ),
+        &src,
+        CandidateId::new("c-chi-1").unwrap(),
+        &intent,
+        Some(Target::Episode {
+            season: 3,
+            episode: 1,
+        }),
+        true,
+    )
+    .expect("id-matched anime fansub should survive");
+    assert_eq!(
+        accepted.release.coverage,
+        Coverage::Episodes {
+            season: 3,
+            episodes: vec![1]
+        }
+    );
+
+    // Explicit wrong season or wrong episode is still rejected.
+    assert!(candidate_from_raw_for_source(
+        &make_raw("Show.S02E01.1080p.mkv"),
+        &src,
+        CandidateId::new("c-wrong-s").unwrap(),
+        &intent,
+        Some(Target::Episode {
+            season: 3,
+            episode: 1,
+        }),
+        true,
+    )
+    .is_none());
+    assert!(candidate_from_raw_for_source(
+        &make_raw("Show.S03E05.1080p.mkv"),
+        &src,
+        CandidateId::new("c-wrong-e").unwrap(),
+        &intent,
+        Some(Target::Episode {
+            season: 3,
+            episode: 1,
+        }),
+        true,
+    )
+    .is_none());
+}
+
+#[test]
+fn merging_episode_offers_with_same_hash_unions_episodes() {
+    let mut groups = GroupSet::new();
+    for ep in [1u32, 2, 3] {
+        let mut cand = torrent_candidate(
+            &format!("stremio-{ep}"),
+            &format!("[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - {ep:02} [1080p].mkv"),
+            Some(HASH_HEX),
+        );
+        cand.release.coverage = Coverage::Episodes {
+            season: 3,
+            episodes: vec![ep],
+        };
+        groups.insert(cand);
+    }
+    let all = groups.into_vec();
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        all[0].coverage,
+        Coverage::Episodes {
+            season: 3,
+            episodes: vec![1, 2, 3]
+        }
+    );
+}
+
+#[test]
+fn coverage_from_pack_files_for_season_handles_seasonless_anime_manifests() {
+    let files = vec![
+        PackFileInfo {
+            name: "[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - 01 [1080p].mkv".to_owned(),
+            path: "batch/01.mkv".to_owned(),
+            size_bytes: 400_000_000,
+            file_id: Some(0),
+            season: None,
+            episodes: vec![1],
+        },
+        PackFileInfo {
+            name: "[Erai-raws] Koneko no Chii - Ponponraa Natsuyasumi - 02 [1080p].mkv".to_owned(),
+            path: "batch/02.mkv".to_owned(),
+            size_bytes: 400_000_000,
+            file_id: Some(1),
+            season: None,
+            episodes: vec![2],
+        },
+    ];
+    assert_eq!(coverage_from_pack_files_for_season(&files, None), None);
+    assert_eq!(
+        coverage_from_pack_files_for_season(&files, Some(3)),
+        Some(Coverage::SeasonPack { season: 3 })
+    );
+}
+
+#[test]
+fn stream_candidates_emit_delivery_kind_and_never_become_season_packs() {
+    use crate::domain::{
+        locator::{SensitiveUrl, StreamFormat},
+        media::{ExternalIds, MediaKind, MediaRef},
+        search::DeliveryKind,
+    };
+
+    let intent = SearchIntent {
+        media: MediaRef {
+            kind: MediaKind::Series,
+            ids: ExternalIds::default(),
+            title: "Demo Show".to_owned(),
+            year: Some(2025),
+        },
+        target: Target::Season { season: 1 },
+        aliases: Vec::new(),
+        collection: None,
+        season_episodes: None,
+    };
+    let hls_raw = RawCandidate {
+        name: "Demo Show S01 1080p WEB-DL".to_owned(),
+        file_name: None,
+        size_bytes: None,
+        locator: Locator::Stream {
+            url: SensitiveUrl::new("https://stream.example/master.m3u8"),
+            format: StreamFormat::Hls,
+            is_hls: true,
+            is_dash: false,
+            required_headers: Vec::new(),
+            ip_bound: true,
+            source_id: Some("stremio-moviebox".to_owned()),
+            stream_label: Some("Demo Show S01 1080p".to_owned()),
+        },
+        info_hash: None,
+        seeders: None,
+        origin_label: None,
+        cache_hint: None,
+        files: Vec::new(),
+    };
+    let hls_cand = candidate_from_raw_for_source(
+        &hls_raw,
+        &SourceId::new("stremio-moviebox").unwrap(),
+        CandidateId::new("c-hls").unwrap(),
+        &intent,
+        None,
+        true,
+    )
+    .unwrap();
+    assert!(!matches!(hls_cand.release.coverage, Coverage::SeasonPack { .. }));
+    let hls_row = CandidateGroup::from_candidate(hls_cand).to_row().unwrap();
+    assert_eq!(hls_row.delivery_kind, Some(DeliveryKind::HlsStream));
+
+    let mp4_raw = RawCandidate {
+        locator: Locator::Stream {
+            url: SensitiveUrl::new("https://stream.example/ep1.mp4"),
+            format: StreamFormat::Mp4,
+            is_hls: false,
+            is_dash: false,
+            required_headers: Vec::new(),
+            ip_bound: false,
+            source_id: None,
+            stream_label: None,
+        },
+        ..hls_raw
+    };
+    let mp4_cand = candidate_from_raw_for_source(
+        &mp4_raw,
+        &SourceId::new("stremio-moviebox").unwrap(),
+        CandidateId::new("c-mp4").unwrap(),
+        &intent,
+        None,
+        true,
+    )
+    .unwrap();
+    let mp4_row = CandidateGroup::from_candidate(mp4_cand).to_row().unwrap();
+    assert_eq!(mp4_row.delivery_kind, Some(DeliveryKind::DirectStream));
+}

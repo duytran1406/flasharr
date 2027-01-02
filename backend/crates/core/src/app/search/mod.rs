@@ -27,7 +27,10 @@ pub mod service;
 pub mod session;
 
 pub use fanout::{run_fanout, FanoutConfig};
-pub use group::{candidate_from_raw, candidate_from_raw_for_target, CandidateGroup, GroupSet};
+pub use group::{
+    candidate_from_raw, candidate_from_raw_for_source, candidate_from_raw_for_target,
+    CandidateGroup, GroupSet,
+};
 pub use intent::SearchIntent;
 pub use order::insert_positions;
 pub use rank::{rank_group, rank_groups};

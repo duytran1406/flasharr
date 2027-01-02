@@ -371,7 +371,7 @@ function extractCleanTitle(rawTitle: string): string {
   return bestLine;
 }
 
-function extractStructuredTags(rawTitle: string): StreamQualityTag[] {
+export function extractStructuredTags(rawTitle: string): StreamQualityTag[] {
   const tags: StreamQualityTag[] = [];
   const seen = new Set<string>();
   const push = (label: string, category: QualityTagCategory) => {
@@ -439,15 +439,9 @@ function extractStructuredTags(rawTitle: string): StreamQualityTag[] {
 
   // 5. Vietnamese & Multi-Language Traits
   const hasVietDub =
-    /(?:viet[. _-]?dub|thuyết\s*minh|thuyet[. _-]?minh|lồng\s*tiếng|long[. _-]?tieng)/iu.test(
-      rawTitle,
-    ) ||
-    /(?:^|[\s.[\](|_-])vie(?=$|[\s.[\])|_-])/i.test(rawTitle) ||
-    /(?:[[(._ -])(?:tm|lt)(?:[\])._ -]|$)/i.test(rawTitle);
-
+    /(?<![\p{L}\p{N}])(?:vie[t]?[. _-]*dub|thuyết[. _-]*minh|thuyet[. _-]*minh|lồng[. _-]*ti[ếé]ng|long[. _-]*tieng|tmph|tvp|tmpd|tm|lt|vie(?![. _-]*sub(?![\p{L}\p{N}])))(?![\p{L}\p{N}])/iu.test(rawTitle);
   const hasVietSub =
-    /(?:viet[. _-]?sub|phụ\s*đề|phu[. _-]?de)/iu.test(rawTitle) ||
-    /(?:^|[.[\](_-])sub(?=$|[.[\])_-])/i.test(rawTitle);
+    /(?<![\p{L}\p{N}])(?:vie[t]?[. _-]*sub|sub[. _-]*viet|phụ[. _-]*đề|phu[. _-]*de|vs)(?![\p{L}\p{N}])/iu.test(rawTitle);
 
   if (hasVietDub) {
     push('VietDub', 'language');

@@ -143,8 +143,7 @@
     margin: 0;
     color: var(--cui-text-primary);
     font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: -0.01em;
   }
 
   .card-sub {
@@ -177,8 +176,7 @@
     gap: var(--cui-space-xs);
     padding: 14px 16px;
     border: 1px solid var(--cui-line);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-xs);
+    border-radius: var(--cui-radius-card, 8px);
     background: var(--cui-surface-2);
     text-decoration: none;
     transition:

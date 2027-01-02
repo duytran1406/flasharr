@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardCoverage, cardTransfer, indexCardTransfers, mediaCardStatus } from './mediaCardStatus';
+import { cardCoverage, cardTransfer, episodeCardStatus, indexCardTransfers, indexEpisodeTransfers, mediaCardStatus } from './mediaCardStatus';
 import { mapToSeries, mapToMovie } from '$lib/stores/arr';
 import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
 
@@ -209,5 +209,61 @@ describe('main media card status backed by v3 truth', () => {
       releaseDate: null,
     });
     expect(mapToMovie({ ...item, library: 'radarr' }).cardState?.releaseDate).toBeTruthy();
+  });
+});
+
+describe('episodeCardStatus and indexEpisodeTransfers', () => {
+  it('maps Media Card tones consistently for complete, missing, unaired, downloading, paused, and failed', () => {
+    expect(episodeCardStatus({ hasFile: true, monitored: true, isUpcoming: false })).toMatchObject({
+      label: 'Complete',
+      tone: 'success',
+      color: 'var(--cui-success)',
+    });
+    expect(episodeCardStatus({ hasFile: false, monitored: true, isUpcoming: false })).toMatchObject({
+      label: 'Missing',
+      tone: 'danger',
+      color: 'var(--cui-danger)',
+    });
+    expect(episodeCardStatus({ hasFile: false, monitored: false, isUpcoming: false })).toMatchObject({
+      label: 'Missing',
+      tone: 'warning',
+      color: 'var(--cui-warning)',
+    });
+    expect(episodeCardStatus({ hasFile: false, monitored: true, isUpcoming: true })).toMatchObject({
+      label: 'Unaired',
+      tone: 'info',
+      color: 'var(--cui-info)',
+    });
+    expect(episodeCardStatus({ hasFile: false, monitored: true, isUpcoming: false, transfer: 'DOWNLOADING' })).toMatchObject({
+      label: 'Downloading',
+      tone: 'accent',
+      color: 'var(--cui-accent)',
+    });
+    expect(episodeCardStatus({ hasFile: false, monitored: true, isUpcoming: false, transfer: 'PAUSED' })).toMatchObject({
+      label: 'Paused',
+      tone: 'warning',
+      color: 'var(--cui-warning)',
+    });
+    expect(episodeCardStatus({ hasFile: false, monitored: true, isUpcoming: false, transfer: 'FAILED' })).toMatchObject({
+      label: 'Failed',
+      tone: 'danger',
+      color: 'var(--cui-danger)',
+    });
+  });
+
+  it('indexes active episode and season transfers by SxEy / Sx for the matching series', () => {
+    const idx = indexEpisodeTransfers(
+      [
+        { state: 'DOWNLOADING', media_kind: 'series', tvdb_id: 10, tmdb_id: 20, tmdb_season: 1, tmdb_episode: 3 },
+        { state: 'QUEUED', media_kind: 'series', tvdb_id: 10, tmdb_id: 20, tmdb_season: 2, tmdb_episode: null },
+        { state: 'DOWNLOADING', media_kind: 'series', tvdb_id: 99, tmdb_id: 99, tmdb_season: 1, tmdb_episode: 1 },
+        { state: 'COMPLETED', media_kind: 'series', tvdb_id: 10, tmdb_id: 20, tmdb_season: 1, tmdb_episode: 4 },
+      ],
+      { tvdbId: 10, tmdbId: 20 },
+    );
+    expect(idx.get('S1E3')).toBe('DOWNLOADING');
+    expect(idx.get('S2')).toBe('QUEUED');
+    expect(idx.has('S1E1')).toBe(false);
+    expect(idx.has('S1E4')).toBe(false);
   });
 });

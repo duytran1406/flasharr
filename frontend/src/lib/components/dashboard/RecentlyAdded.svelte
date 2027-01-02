@@ -262,6 +262,40 @@
     scroll-snap-align: start;
   }
 
+  .scroller :global(.cui-mc-title) {
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .scroller :global(.cui-mc-progress) {
+    position: absolute;
+    inset: 0 0 auto;
+    margin-top: 0;
+  }
+
+  .scroller :global(.cui-mc-progress-track) {
+    border-radius: 0;
+    background: rgb(0 0 0 / 65%);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 90%), 0 3px 8px rgb(0 0 0 / 65%);
+  }
+
+  .scroller :global(.cui-mc-progress-count) {
+    position: absolute;
+    inset: 8px 6px auto auto;
+    padding: 3px 5px;
+    border-radius: var(--cui-radius-sm);
+    background: rgb(0 0 0 / 75%);
+    text-shadow: 0 1px 2px #000, 0 0 4px #000;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 65%);
+  }
+
+  .scroller :global(.cui-media-card:has(.cui-mc-progress) .cui-status-strip) {
+    display: none;
+  }
+
   .shelf-skeleton-row {
     display: flex;
     gap: var(--cui-space-sm);

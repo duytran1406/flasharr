@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Archive,
     ArrowLeft,
     BookOpen,
     Loader2,
@@ -20,10 +21,14 @@
   import { onDestroy } from 'svelte';
   import { Badge, Button } from '@media-set/core-ui';
   import LucianSelect from '$lib/components/ui/LucianSelect.svelte';
+  import TitleBibleStatusPill from '$lib/components/dubbing/TitleBibleStatusPill.svelte';
+  import TitleSubtitleArchivePanel from '$lib/components/subtitles/TitleSubtitleArchivePanel.svelte';
   import { ApiError } from '$lib/api/errors';
   import {
+    evolveDubbingTitle,
     fetchDubbingTitle,
     fetchDubbingTitles,
+    fetchDubbingTitleSubtitles,
     fetchDubbingVoices,
     fetchDubbingVoiceSample,
     formatDubbingApiError,
@@ -37,6 +42,7 @@
     type DubbingUnifiedTitle,
     type DubbingVoice,
     type DubbingVoicesFacets,
+    type TitleSubtitleArchiveItem,
   } from '$lib/api/dubbing';
   import { toasts } from '$lib/stores/toasts';
 
@@ -83,7 +89,9 @@
   let titleError = $state<string | null>(null);
   let initializing = $state(false);
   let saving = $state(false);
-  let editorTab = $state<'casting' | 'bible'>('casting');
+  let evolving = $state(false);
+  let titleSubtitles = $state<TitleSubtitleArchiveItem[]>([]);
+  let editorTab = $state<'casting' | 'bible' | 'archive'>('casting');
 
   // Editable drafts mirrored directly from Dubarr response
   let draftTitle = $state('');
@@ -265,13 +273,25 @@
     }
   }
 
+  async function loadTitleSubtitles(target: string) {
+    try {
+      const res = await fetchDubbingTitleSubtitles(target);
+      titleSubtitles = Array.isArray(res.subtitles) ? res.subtitles : [];
+    } catch {
+      titleSubtitles = [];
+    }
+  }
+
   async function loadTitle(target: string) {
     titleLoading = true;
     titleNotFound = false;
     titleError = null;
     activeTitle = null;
     try {
-      const data = await fetchDubbingTitle(target);
+      const [data] = await Promise.all([
+        fetchDubbingTitle(target),
+        loadTitleSubtitles(target),
+      ]);
       hydrateDrafts(data);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -281,6 +301,27 @@
       }
     } finally {
       titleLoading = false;
+    }
+  }
+
+  async function handleEvolveTitle() {
+    if (!activeScope || evolving || readOnly) return;
+    evolving = true;
+    try {
+      const res = await evolveDubbingTitle(activeScope, {
+        use_flasharr: true,
+        include_approved_generated: true,
+      });
+      if (res.cooldown_active) {
+        toasts.info('Series Bible cooldown is active.');
+      } else {
+        toasts.success(`Evolved Series Bible (${res.mined_count ?? 0} VI episodes).`);
+      }
+      await loadTitle(activeScope);
+    } catch (err) {
+      toasts.error(formatDubbingApiError(err, 'Failed to evolve Series Bible.'));
+    } finally {
+      evolving = false;
     }
   }
 
@@ -297,7 +338,8 @@
     }
   });
 
-  function selectScope(key: string, title?: string) {
+  function selectScope(key: string | undefined, title?: string) {
+    if (!key) return;
     activeScope = key;
     pickingForCharId = null;
     onSelectScope?.(key, title);
@@ -444,7 +486,7 @@
       <BookOpen size={17} aria-hidden="true" />
       <div>
         <h2>Voices &amp; Series Bible</h2>
-        <p class="dvb-sub">Canonical TMDB titles synced directly with Dubarr DB (SSOT).</p>
+        <p class="dvb-sub">Assign cast voices, edit translation guides, and review archived subtitles synced with Dubarr.</p>
       </div>
     </div>
     <div class="dvb-header-actions">
@@ -463,7 +505,7 @@
     <aside class="dvb-sidebar" aria-label="Managed titles">
       <div class="dvb-search-row">
         <Search size={14} aria-hidden="true" />
-        <input type="search" placeholder="Search title or tmdb:…" bind:value={titleSearch} />
+        <input type="search" placeholder="Search title or TMDB ID…" bind:value={titleSearch} />
       </div>
       <div class="dvb-chip-row" role="group" aria-label="Filter media type">
         {#each ['all', 'tv', 'movie'] as mt (mt)}
@@ -493,7 +535,7 @@
             >
               <strong>{item.title || item.scope_key}</strong>
               <span class="mono dvb-card-meta">
-                {item.scope_key} · {item.mapped_count ?? 0}/{item.character_count ?? 0} cast
+                {#if item.scope_key}{item.scope_key} · {/if}{item.mapped_count ?? 0}/{item.character_count ?? 0} cast assigned
               </span>
             </button>
           {/each}
@@ -504,8 +546,9 @@
     <div class="dvb-main">
       {#if !activeScope}
         <div class="dvb-empty">
-          <Users size={28} aria-hidden="true" />
-          <p>Select a title from the list, or open one from Library Detail to review TMDB cast &amp; Series Bible.</p>
+          <span class="dvb-empty-icon" aria-hidden="true"><Users size={22} /></span>
+          <strong>Select a title to get started</strong>
+          <p>Choose a movie or series on the left to manage character voice assignments, translation glossary, and archived subtitles.</p>
         </div>
       {:else if titleLoading}
         <div class="dvb-empty">
@@ -557,6 +600,14 @@
                 <Badge tone="neutral" size="xs">
                   {draftRoster.filter((r) => Boolean(draftMappings[r.character_id]?.voice_id)).length}/{draftRoster.length} cast mapped
                 </Badge>
+                <TitleBibleStatusPill
+                  scopeKey={activeScope}
+                  bible={activeTitle.bible ?? null}
+                  subtitles={titleSubtitles}
+                  {evolving}
+                  compact
+                  onEvolve={!readOnly ? handleEvolveTitle : undefined}
+                />
               </div>
             </div>
           </div>
@@ -596,6 +647,17 @@
             onclick={() => (editorTab = 'bible')}
           >
             <BookOpen size={14} aria-hidden="true" /> Series Bible
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="dvb-tab"
+            class:active={editorTab === 'archive'}
+            aria-selected={editorTab === 'archive'}
+            onclick={() => (editorTab = 'archive')}
+            data-testid="dvb-tab-archive"
+          >
+            <Archive size={14} aria-hidden="true" /> Subtitle Archive ({titleSubtitles.length})
           </button>
         </div>
 
@@ -722,7 +784,7 @@
               {/each}
             {/if}
           </div>
-        {:else}
+        {:else if editorTab === 'bible'}
           <div class="dvb-bible-form">
             <label class="dvb-field">
               <span>Genre Preset</span>
@@ -806,6 +868,14 @@
               {/if}
             </div>
           </div>
+        {:else}
+          <TitleSubtitleArchivePanel
+            scopeKey={activeScope}
+            items={titleSubtitles}
+            {readOnly}
+            onUpdated={() => activeScope && void loadTitleSubtitles(activeScope)}
+            onEvolved={() => activeScope && void loadTitle(activeScope)}
+          />
         {/if}
       {/if}
     </div>
@@ -813,27 +883,34 @@
 </section>
 
 <style>
-  .dvb-root { display: flex; flex-direction: column; gap: var(--cui-space-md); padding: var(--cui-space-md); }
-  .dvb-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--cui-space-sm); }
-  .dvb-title-group { display: flex; align-items: center; gap: var(--cui-space-sm); flex-wrap: wrap; }
-  .dvb-title-group h2 { margin: 0; font-size: var(--cui-text-lg); }
-  .dvb-sub, .dvb-muted { margin: 0; font-size: var(--cui-text-xs); color: var(--cui-text-secondary); }
+  .dvb-root { display: flex; flex-direction: column; gap: 18px; padding: 20px 24px; }
+  .dvb-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--cui-space-sm); padding-bottom: 14px; border-bottom: 1px solid color-mix(in srgb, var(--cui-line) 72%, transparent); }
+  .dvb-title-group { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .dvb-title-group h2 { margin: 0; font-family: var(--cui-font-heading); font-size: 1.05rem; font-weight: 700; color: var(--cui-text-primary); }
+  .dvb-sub, .dvb-muted { margin: 2px 0 0; font-size: var(--cui-text-xs); line-height: 1.45; color: var(--cui-text-secondary); }
   .dvb-error { margin: 0; font-size: var(--cui-text-xs); color: var(--cui-danger); }
   .dvb-header-actions, .dvb-active-actions { display: flex; align-items: center; gap: var(--cui-space-xs); }
-  .dvb-layout { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--cui-space-md); }
+  .dvb-layout { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); gap: 20px; min-height: 440px; }
   @media (max-width: 900px) { .dvb-layout { grid-template-columns: 1fr; } }
-  .dvb-sidebar { display: flex; flex-direction: column; gap: var(--cui-space-xs); border-inline-end: 1px solid var(--cui-line); padding-inline-end: var(--cui-space-sm); }
-  .dvb-search-row { display: flex; align-items: center; gap: 6px; padding: 0 8px; height: 32px; border: 1px solid var(--cui-line); border-radius: var(--cui-radius-md); background: var(--cui-surface-2); }
+  .dvb-sidebar { display: flex; flex-direction: column; gap: 10px; border-inline-end: 1px solid color-mix(in srgb, var(--cui-line) 75%, transparent); padding-inline-end: 16px; }
+  .dvb-search-row { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 34px; border: 1px solid color-mix(in srgb, var(--cui-input-border) 70%, var(--cui-line)); border-radius: var(--cui-radius-md); background: var(--cui-input-bg, var(--cui-surface-2)); color: var(--cui-text-secondary); }
+  .dvb-search-row:focus-within { border-color: var(--cui-primary); }
   .dvb-search-row input { flex: 1; border: 0; background: transparent; color: var(--cui-text-primary); font-size: var(--cui-text-xs); outline: none; }
-  .dvb-chip-row, .dvb-facet-grid { display: flex; flex-wrap: wrap; gap: 4px; }
-  .dvb-chip { padding: 2px 8px; border-radius: var(--cui-radius-full); border: 1px solid var(--cui-line); background: var(--cui-surface-2); color: var(--cui-text-secondary); font-size: 11px; cursor: pointer; }
-  .dvb-chip.active { background: color-mix(in srgb, var(--cui-primary) 18%, transparent); border-color: var(--cui-primary); color: var(--cui-primary); font-weight: 600; }
-  .dvb-title-list { display: flex; flex-direction: column; gap: 6px; max-height: 540px; overflow-y: auto; }
-  .dvb-title-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border-radius: var(--cui-radius-md); border: 1px solid var(--cui-line); background: var(--cui-surface-2); color: var(--cui-text-primary); cursor: pointer; }
-  .dvb-title-card.active { border-color: var(--cui-primary); background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2)); }
+  .dvb-chip-row, .dvb-facet-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dvb-chip { padding: 4px 10px; border-radius: var(--cui-radius-full); border: 1px solid var(--cui-line); background: var(--cui-surface-2); color: var(--cui-text-secondary); font-size: 11.5px; font-weight: 500; cursor: pointer; transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease; }
+  .dvb-chip:hover { color: var(--cui-text-primary); border-color: var(--cui-line-strong); }
+  .dvb-chip.active { background: color-mix(in srgb, var(--cui-primary) 16%, transparent); border-color: var(--cui-primary); color: var(--cui-primary); font-weight: 600; }
+  .dvb-title-list { display: flex; flex-direction: column; gap: 8px; max-height: 540px; overflow-y: auto; padding-right: 2px; }
+  .dvb-title-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 11px 13px; border-radius: var(--cui-radius-md); border: 1px solid color-mix(in srgb, var(--cui-line) 85%, transparent); background: var(--cui-surface-2); color: var(--cui-text-primary); cursor: pointer; transition: border-color 0.16s ease, background-color 0.16s ease; }
+  .dvb-title-card strong { font-size: 0.875rem; font-weight: 600; line-height: 1.3; }
+  .dvb-title-card:hover { border-color: var(--cui-line-strong); background: color-mix(in srgb, var(--cui-surface-3) 80%, var(--cui-surface-2)); }
+  .dvb-title-card.active { border-color: var(--cui-primary); background: color-mix(in srgb, var(--cui-primary) 11%, var(--cui-surface-2)); }
   .dvb-card-meta { font-size: 11px; color: var(--cui-text-secondary); }
-  .dvb-main { display: flex; flex-direction: column; gap: var(--cui-space-sm); min-width: 0; }
-  .dvb-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cui-space-xs); padding: var(--cui-space-xl); text-align: center; color: var(--cui-text-secondary); }
+  .dvb-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .dvb-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; max-width: 460px; margin: 0 auto; padding: 48px 24px; text-align: center; color: var(--cui-text-secondary); }
+  .dvb-empty-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; background: color-mix(in srgb, var(--cui-primary) 10%, var(--cui-surface-2)); border: 1px solid color-mix(in srgb, var(--cui-primary) 26%, var(--cui-line)); color: var(--cui-primary); }
+  .dvb-empty strong { font-family: var(--cui-font-heading); font-size: 0.95rem; font-weight: 600; color: var(--cui-text-primary); }
+  .dvb-empty p { margin: 0; font-size: 0.8125rem; line-height: 1.5; color: var(--cui-text-secondary); }
   .dvb-active-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--cui-space-sm); }
   .dvb-active-info { display: flex; align-items: center; gap: var(--cui-space-sm); }
   .dvb-poster { width: 44px; height: 66px; object-fit: cover; border-radius: var(--cui-radius-sm); }

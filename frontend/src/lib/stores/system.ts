@@ -11,6 +11,7 @@
  * - Folder sources: /api/catalog/sources (list only; import/gist stubs)
  */
 
+import { settingsStore } from './settings';
 import { derived, readable, writable, type Readable } from 'svelte/store';
 import { get, post, put, del } from '$lib/api/client';
 import {
@@ -560,6 +561,7 @@ export async function fetchIntegrationStatus(): Promise<boolean> {
   integrationStatus.update((s) => ({ ...s, loading: true, error: null }));
   try {
     const statuses = await get<ProviderStatusDto[]>('/api/providers/status');
+    settingsStore.applyProviderStatuses(statuses);
     integrationStatus.set({
       sonarr: statusOf(statuses, 'sonarr') ?? EMBEDDED_ARR_HEALTH,
       radarr: statusOf(statuses, 'radarr') ?? EMBEDDED_ARR_HEALTH,

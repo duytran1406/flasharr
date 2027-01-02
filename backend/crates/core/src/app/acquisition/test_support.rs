@@ -340,6 +340,8 @@ pub(super) fn links(files: &[(&str, u64)]) -> Vec<DirectLink> {
             expires_at: None,
             reusable: false,
             checksum: None,
+            headers: Vec::new(),
+            stream_kind: crate::ports::DirectLinkKind::File,
         })
         .collect()
 }

@@ -70,7 +70,9 @@
   }: Props = $props();
   let security = $state<SecurityAccessCard>();
 
-  const configuredMetadataCount = $derived(metadataProviders.filter((p) => p.configured).length);
+  const configuredMetadataCount = $derived(
+    (Array.isArray(metadataProviders) ? metadataProviders : []).filter((p) => p?.configured).length,
+  );
   const totalTrackedTitles = $derived(
     libraryOverview ? libraryOverview.movie_count + libraryOverview.series_count : null,
   );
@@ -123,47 +125,44 @@
     {
       id: 'system',
       title: 'System & Health',
-      summary:
-        'Monitor Flasharr server health, live WebSocket status, and run System Doctor diagnostics.',
+      summary: 'Check server status, live event stream health, and run preflight diagnostics.',
       statusText: !systemHealth
         ? 'Unknown'
         : systemHealth.status === 'ok'
           ? 'Online'
           : 'Unavailable',
       accent: 'var(--cui-info)',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-info) 12%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, var(--cui-info) 8%, transparent), transparent 70%)',
     },
     {
       id: 'storage',
       title: 'Storage & Media',
-      summary: 'Inspect mounted library volumes alongside TMDB and TheTVDB metadata providers.',
+      summary: 'Review mounted library disk space and configure TMDB / TheTVDB metadata lookups.',
       statusText: storageStatus
         ? `${storageStatus.used_percent}% used · ${configuredMetadataCount}/2`
         : `${configuredMetadataCount}/2 ready`,
       accent: 'var(--cui-primary)',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-primary) 13%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, var(--cui-primary) 8%, transparent), transparent 70%)',
     },
     {
       id: 'accounts',
       title: 'Accounts',
-      summary:
-        'Manage Fshare VIP & TorBox provider accounts, administrator password, SSO posture, and API keys.',
+      summary: 'Manage Fshare VIP & TorBox credentials, administrator password, and API access.',
       statusText: authStore.session?.authenticated
         ? initialApiKeySet
           ? 'Verified · Key set'
           : 'Authenticated'
         : 'Session unavailable',
       accent: 'var(--cui-secondary)',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-secondary) 11%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, var(--cui-secondary) 7%, transparent), transparent 70%)',
     },
     {
       id: 'library',
       title: 'Library & Automation',
-      summary:
-        'Jump to quality profiles, TRaSH presets, watchlists, notifications, setup wizard, and Arr migration.',
+      summary: 'Shortcuts to quality profiles, TRaSH presets, setup wizard, and Arr migration.',
       statusText: totalTrackedTitles !== null ? `${totalTrackedTitles} titles` : '4 shortcuts',
       accent: 'var(--cui-gold)',
-      bg: 'radial-gradient(80% 70% at 18% 0%, color-mix(in srgb, var(--cui-gold) 12%, transparent), transparent 68%)',
+      bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, var(--cui-gold) 7%, transparent), transparent 70%)',
     },
   ]);
 </script>
@@ -647,18 +646,18 @@
   .admin-disclosure-card {
     display: flex;
     flex-direction: column;
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-line));
-    clip-path: var(--cui-chamfer-sm);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 28%, var(--cui-line));
+    border-radius: var(--cui-radius-card, 8px);
     background: linear-gradient(
       145deg,
-      color-mix(in srgb, var(--cui-secondary) 8%, var(--cui-surface-2)),
-      color-mix(in srgb, var(--cui-surface-2) 92%, transparent) 60%
+      color-mix(in srgb, var(--cui-secondary) 6%, var(--cui-surface-2)),
+      var(--cui-surface-2) 60%
     );
     transition: border-color var(--cui-duration-base) var(--cui-ease-out);
   }
 
   .admin-disclosure-card.is-open {
-    border-color: color-mix(in srgb, var(--cui-secondary) 55%, var(--cui-line));
+    border-color: color-mix(in srgb, var(--cui-secondary) 48%, var(--cui-line));
   }
 
   .admin-disclosure-bar {
@@ -680,15 +679,13 @@
   .pw-disclosure-btn {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 8px 6px 14px;
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 38%, var(--cui-line));
-    clip-path: var(--cui-chamfer-xs);
-    background: color-mix(in srgb, var(--cui-surface-1) 86%, transparent);
+    gap: 8px;
+    padding: 7px 10px 7px 13px;
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 32%, var(--cui-line));
+    border-radius: var(--cui-radius-tag, 6px);
+    background: var(--cui-surface-1);
     color: var(--cui-text-primary);
-    font: 700 var(--cui-text-xs)/1 var(--cui-font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font: 600 var(--cui-text-xs)/1 var(--cui-font-body);
     cursor: pointer;
     transition:
       border-color var(--cui-duration-fast) var(--cui-ease-out),
@@ -853,11 +850,10 @@
     flex-direction: column;
     gap: var(--cui-space-md);
     min-width: 0;
-    padding: 20px;
+    padding: 20px 22px;
     border: 1px solid var(--cui-line);
-    border-radius: 0;
-    clip-path: var(--cui-chamfer-sm);
-    background: color-mix(in srgb, var(--cui-surface-2) 80%, transparent);
+    border-radius: var(--cui-radius-card, 8px);
+    background: var(--cui-surface-2);
   }
 
   .stretch-card {
@@ -868,8 +864,8 @@
   .sub-card-head {
     display: flex;
     align-items: center;
-    gap: var(--cui-space-xs);
-    padding-bottom: var(--cui-space-xs);
+    gap: 8px;
+    padding-bottom: 12px;
     border-bottom: 1px solid var(--cui-line);
     color: var(--cui-primary);
   }
@@ -884,8 +880,7 @@
     margin: 0;
     color: var(--cui-text-primary);
     font: 700 var(--cui-text-sm)/1.25 var(--cui-font-heading);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: -0.01em;
   }
 
   .mono {
@@ -964,13 +959,13 @@
 
   .administrator-avatar {
     display: grid;
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     flex: none;
-    clip-path: var(--cui-chamfer-xs);
+    border-radius: var(--cui-radius-card, 8px);
     place-items: center;
-    border: 1px solid color-mix(in srgb, var(--cui-secondary) 45%, var(--cui-glass-border));
-    background: color-mix(in srgb, var(--cui-secondary) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cui-secondary) 36%, var(--cui-line));
+    background: color-mix(in srgb, var(--cui-secondary) 10%, var(--cui-surface-1));
     color: var(--cui-secondary);
   }
 

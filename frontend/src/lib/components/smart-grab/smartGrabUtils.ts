@@ -9,6 +9,7 @@ import {
   isSeasonPackSource,
   resultSource,
   type RawSearchResult,
+  type SmartSearchPackageLike,
 } from '$lib/components/smart-search/resultUtils';
 
 // ============================================================================
@@ -169,12 +170,7 @@ export interface SmartGrabSeasonInput {
     episode_number: number;
     files?: RawSearchResult[];
   }>;
-  packages?: Array<{
-    coveredEpisodes?: number[];
-    fileIndices?: Record<number, number | undefined>;
-    episodeFiles?: Record<number, RawSearchResult | undefined>;
-    result?: RawSearchResult;
-  }>;
+  packages?: SmartSearchPackageLike[];
 }
 
 /** CSS gradient for a coverage bar. */
@@ -221,13 +217,39 @@ const scenarioGroup = (name: string): string =>
 const scenarioHealth = (file: RawSearchResult): number =>
   Number(file.inspection_score ?? file.inspectionScore ?? file.seeders ?? file.score ?? 0);
 
-/** Candidate IDs identify whole releases; the grab endpoint has no file selector. */
+/** Candidate IDs identify whole releases; send any selected paths in one request. */
 export function grabIdentity(file: RawSearchResult): string {
   return file.download_ref || file.downloadRef || file.url || '';
 }
 
+export function grabKey(entry: SmartGrabFile): string {
+  return `${entry.seasonNum}:${grabIdentity(entry.file)}`;
+}
+
 export function uniqueGrabFiles(files: SmartGrabFile[]): SmartGrabFile[] {
-  return [...new Map(files.map((entry) => [grabIdentity(entry.file), entry])).values()];
+  return [...new Map(files.map((entry) => [grabKey(entry), entry])).values()];
+}
+
+/** One candidate can cover many episode queries even without a season_pack label. */
+export function grabSelection(entries: SmartGrabFile[]) {
+  const { seasonNum: season, epNum: episode } = entries[0];
+  const target = entries.some((e) => e.epNum !== episode)
+    ? { kind: 'season' as const, season }
+    : { kind: 'episode' as const, season, episode };
+  // A torrent can list files without any mapped episodes. Let the backend match those by target.
+  const mapped = entries.some(({ file }) => file.packFiles?.some((f) => f.episodes.length));
+  const paths = new Set<string>();
+  if (mapped) {
+    for (const { file, epNum } of entries) {
+      const match = file.packFiles?.find(
+        (f) => (f.season ?? season) === season && f.episodes.includes(epNum),
+      );
+      const path = (match?.path || match?.name)?.trim();
+      if (!path) return null;
+      paths.add(path);
+    }
+  }
+  return { target, ...(paths.size ? { selected_files: [...paths] } : {}) };
 }
 
 function eligibleFile(file: RawSearchResult, season: number, episode: number): boolean {

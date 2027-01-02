@@ -19,8 +19,8 @@ use crate::{
         ids::AcquisitionId,
         info_hash::InfoHash,
         locator::{
-            decode_base64_bounded, parse_torrent_metadata, Locator, SensitiveUrl, TorrentSource,
-            MAX_TORRENT_BYTES,
+            decode_base64_bounded, parse_torrent_metadata, Locator, SensitiveUrl, StreamFormat,
+            TorrentSource, MAX_TORRENT_BYTES,
         },
         media::{MediaRef, Target},
         CoreError,
@@ -136,6 +136,21 @@ impl AcquisitionService {
             });
         }
         let resolvers = self.supervisor.providers.resolvers();
+        if is_http_hls_url(url) {
+            let stream_loc = Locator::Stream {
+                url: SensitiveUrl::new(url),
+                format: StreamFormat::Hls,
+                is_hls: true,
+                is_dash: false,
+                required_headers: Vec::new(),
+                ip_bound: false,
+                source_id: None,
+                stream_label: None,
+            };
+            if resolvers.iter().any(|resolver| resolver.handles(&stream_loc)) {
+                return Some(stream_loc);
+            }
+        }
         [
             Locator::HostedFolder {
                 url: SensitiveUrl::new(url),
@@ -163,8 +178,13 @@ impl AcquisitionService {
         let selected_files = clean_selected_files(&request.selected_files)?;
         let _one_at_a_time = self.create_lock.lock().await;
         let repo = &*self.supervisor.repo;
-        if let DuplicateCheck::Exists(existing) =
-            dedupe::check(repo, &request.locator, request.target.as_ref(), &selected_files).await?
+        if let DuplicateCheck::Exists(existing) = dedupe::check(
+            repo,
+            &request.locator,
+            request.target.as_ref(),
+            &selected_files,
+        )
+        .await?
         {
             return Ok(CreateOutcome::Duplicate(existing));
         }
@@ -192,8 +212,7 @@ impl AcquisitionService {
                             request.target.as_ref(),
                             &selected_files,
                         )
-                        .ok()
-                        .flatten();
+                        .map_err(CoreError::invalid)?;
                         initial_files = meta
                             .files
                             .into_iter()
@@ -293,7 +312,10 @@ fn clean_selected_files(raw: &[String]) -> Result<Vec<String>, CoreError> {
                 "One of the selected torrent file paths is invalid.",
             ));
         };
-        if !out.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&norm)) {
+        if !out
+            .iter()
+            .any(|existing: &String| existing.eq_ignore_ascii_case(&norm))
+        {
             out.push(norm);
         }
     }
@@ -333,12 +355,39 @@ fn is_http_torrent_url(url: &str) -> bool {
         && file_segment[file_segment.len() - 8..].eq_ignore_ascii_case(b".torrent")
 }
 
+fn is_http_hls_url(url: &str) -> bool {
+    let bytes = url.as_bytes();
+    let rest = if bytes.len() > 8 && bytes[..8].eq_ignore_ascii_case(b"https://") {
+        &url[8..]
+    } else if bytes.len() > 7 && bytes[..7].eq_ignore_ascii_case(b"http://") {
+        &url[7..]
+    } else {
+        return false;
+    };
+    let Some((host, path_and_more)) = rest.split_once('/') else {
+        return false;
+    };
+    if host.is_empty() {
+        return false;
+    }
+    let path = path_and_more.split(['?', '#']).next().unwrap_or("");
+    let file_segment = path.rsplit('/').next().unwrap_or(path).as_bytes();
+    file_segment.len() > b".m3u8".len()
+        && file_segment[file_segment.len() - 5..].eq_ignore_ascii_case(b".m3u8")
+}
+
 fn validate(locator: &Locator) -> Result<(), CoreError> {
     let blank = match locator {
         Locator::HostedFile { url } | Locator::HostedFolder { url } => {
             url.expose().trim().is_empty()
         }
         Locator::DebridItem { remote_id, .. } => remote_id.trim().is_empty(),
+        Locator::Stream { is_dash: true, .. } => {
+            return Err(CoreError::invalid(
+                "DASH (.mpd) streams are not yet supported for file downloads.",
+            ));
+        }
+        Locator::Stream { url, .. } => url.expose().trim().is_empty(),
         Locator::Torrent {
             source: TorrentSource::Magnet { uri },
             ..

@@ -18,6 +18,7 @@ use std::{
 use crate::domain::{
     ids::{CandidateId, ProviderId, SearchId, SourceId},
     info_hash::InfoHash,
+    media::Target,
     release::{CacheState, Coverage, ReleaseCandidate, ReleaseIdentity},
     search::{PackFileInfo, SearchRow},
 };
@@ -112,6 +113,10 @@ impl SearchSession {
     /// A candidate id already in the session is ignored, so a source retry
     /// cannot duplicate a row.
     pub fn add_candidates(&self, candidates: Vec<ReleaseCandidate>) -> Batch {
+        let fallback_season = match self.intent.target {
+            Target::Season { season } | Target::Episode { season, .. } => Some(season),
+            Target::Movie => None,
+        };
         let mut groups = self.lock_groups();
         let mut by_id = self.lock_candidates();
         let known = self.lock_known_cache();
@@ -135,7 +140,9 @@ impl SearchSession {
                     }
                 } else if let Some(files) = known_files.get(hash) {
                     candidate.files = files.clone();
-                    if let Some(verified) = super::group::coverage_from_pack_files(files) {
+                    if let Some(verified) =
+                        super::group::coverage_from_pack_files_for_season(files, fallback_season)
+                    {
                         if matches!(
                             (&candidate.release.coverage, &verified),
                             (Coverage::Unknown, _)
@@ -184,9 +191,17 @@ impl SearchSession {
         *self.lock_finished() = Some(Instant::now());
     }
 
-    /// Resolves a candidate by id, for a grab.
+    /// Keep the chosen locator, but grab the torrent coverage shown on the merged row.
     pub fn candidate(&self, id: &CandidateId) -> Option<ReleaseCandidate> {
-        self.lock_candidates().get(id).cloned()
+        let mut candidate = self.lock_candidates().get(id).cloned()?;
+        if candidate.info_hash.is_some() {
+            let groups = self.lock_groups();
+            if let Some(group) = groups.groups().get(&ReleaseIdentity::of(&candidate)) {
+                candidate.release.coverage = group.coverage.clone();
+                candidate.files = group.manifest().to_vec();
+            }
+        }
+        Some(candidate)
     }
 
     /// Every group in display order.
@@ -221,18 +236,20 @@ impl SearchSession {
     /// Info hashes belonging to candidates whose cache state is still unknown,
     /// OR cached pack candidates whose verified file manifest has not been fetched yet.
     pub fn unchecked_torrent_hashes(&self) -> Vec<InfoHash> {
+        let is_season_search = matches!(self.intent.target, Target::Season { .. });
         let mut seen = HashSet::new();
         self.lock_candidates()
             .values()
             .filter(|candidate| {
                 candidate.cache == CacheState::Unknown
                     || (candidate.files.is_empty()
-                        && matches!(
-                            candidate.release.coverage,
-                            Coverage::SeasonPack { .. }
-                                | Coverage::MultiSeason { .. }
-                                | Coverage::Unknown
-                        ))
+                        && (is_season_search
+                            || matches!(
+                                candidate.release.coverage,
+                                Coverage::SeasonPack { .. }
+                                    | Coverage::MultiSeason { .. }
+                                    | Coverage::Unknown
+                            )))
             })
             .filter_map(|candidate| candidate.info_hash.clone())
             .filter(|hash| seen.insert(hash.clone()))
@@ -263,8 +280,12 @@ impl SearchSession {
         &self,
         stats: &[(InfoHash, bool, ProviderId, Vec<PackFileInfo>)],
     ) -> (Vec<(CandidateId, CacheState)>, Vec<SearchRow>) {
-        let mut by_id = self.lock_candidates();
+        let fallback_season = match self.intent.target {
+            Target::Season { season } | Target::Episode { season, .. } => Some(season),
+            Target::Movie => None,
+        };
         let mut groups = self.lock_groups();
+        let mut by_id = self.lock_candidates();
         let mut known = self.lock_known_cache();
         let mut known_files = self.lock_known_files();
         let mut answers: HashMap<&InfoHash, CacheState> = HashMap::new();
@@ -318,7 +339,9 @@ impl SearchSession {
             if let Some(files) = file_answers.get(&hash) {
                 if candidate.files.len() < files.len() {
                     candidate.files = (*files).to_vec();
-                    if let Some(identity) = groups.set_files(&candidate.id, files) {
+                    if let Some(identity) =
+                        groups.set_files_for_season(&candidate.id, files, fallback_season)
+                    {
                         if !touched_identities.contains(&identity) {
                             touched_identities.push(identity);
                         }

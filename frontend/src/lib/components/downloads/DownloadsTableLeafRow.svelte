@@ -7,7 +7,7 @@
     formatSpeed,
     type DownloadTask,
   } from '$lib/stores/downloads.svelte';
-  import type { BatchSubItem } from './batchHierarchy';
+  import { leafStatus, type BatchSubItem } from './batchHierarchy';
   import {
     downloadRowStatusColor,
     formatAddedDate,
@@ -64,13 +64,7 @@
   let stateColor = $derived(getStateColor(task.state));
   let active = $derived(isActiveState(task.state));
   let source = $derived(taskSource(task));
-  let displayState = $derived(
-    subItem.isPackFile && task.file_state
-      ? task.file_state.toUpperCase()
-      : task.needs_evaluation
-        ? 'EVALUATE'
-        : task.state,
-  );
+  let displayState = $derived(task.needs_evaluation ? 'EVALUATE' : leafStatus(task));
   let statusLineColor = $derived(
     task.needs_evaluation ? 'var(--cui-warning)' : downloadRowStatusColor(displayState),
   );
@@ -101,10 +95,10 @@
 </script>
 
 <CuiTableCell
-  class={`transfer-row${tier >= 2 ? ' batch-child-row' : ''}${tier === 3 ? ' tier-3' : ''}${task.state === 'FAILED' ? ' error-row' : ''}${selected ? ' selected-row' : ''}${justCompleted ? ' just-completed' : ''}`}
+  class={`transfer-row${tier >= 2 ? ' batch-child-row' : ''}${tier === 3 ? ' tier-3' : ''}${displayState === 'FAILED' ? ' error-row' : ''}${selected ? ' selected-row' : ''}${justCompleted ? ' just-completed' : ''}`}
   {tier}
   {selected}
-  error={task.state === 'FAILED'}
+  error={displayState === 'FAILED'}
   highlighted={justCompleted}
   interactive={true}
   statusColor={statusLineColor}
@@ -193,7 +187,7 @@
         dot={stBadge.dot}
         size="xs"
         text={stBadge.label}
-        title={task.error_message || ''}
+        title={task.error_message || (displayState === 'UNTRACKED' ? 'File status not reported' : '')}
       />
       {#if task.error_message}
         <div class="error-preview" title={task.error_message}>{task.error_message.slice(0, 40)}</div>
@@ -213,7 +207,7 @@
           </div>
           <span class="progress-text-v2">{task.progress.toFixed(1)}%</span>
         {:else}
-          <span class="progress-text-v2">—</span>
+          <span class="progress-text-v2" title="File progress not reported">—</span>
         {/if}
       </div>
     </td>

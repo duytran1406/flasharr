@@ -58,7 +58,7 @@ pub fn series_details(record: &SeriesRecord, tvdb_id: u64) -> MediaDetails {
         ids: ExternalIds {
             tmdb: None,
             tvdb: u32::try_from(tvdb_id).ok(),
-            imdb: None,
+            imdb: imdb_id_of(record),
         },
         title,
         year: year_of(record),
@@ -121,16 +121,19 @@ pub fn search_summary(result: &SearchResult) -> Option<MediaSummary> {
 }
 
 /// The season numbers of a series from the extended record, ignoring specials
-/// (season 0), as the legacy episode index did.
+/// (season 0) and deduplicating across season orders (Aired, Absolute, DVD).
 pub fn season_numbers(record: &SeriesRecord) -> Vec<u32> {
-    record
+    let mut numbers: Vec<u32> = record
         .seasons
         .as_deref()
         .unwrap_or(&[])
         .iter()
         .filter(|season| season.number > 0)
         .map(|season| season.number)
-        .collect()
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
 }
 
 /// The seasons of a series, with the episode count of each.
@@ -150,6 +153,31 @@ pub fn seasons_of(record: &SeriesRecord, counts: &[(u32, u32)]) -> Vec<SeasonInf
             air_date: None,
         })
         .collect()
+}
+
+fn imdb_id_of(record: &SeriesRecord) -> Option<String> {
+    let is_imdb_id = |raw: &str| {
+        let trimmed = raw.trim();
+        trimmed.len() >= 4
+            && trimmed.starts_with("tt")
+            && trimmed[2..].bytes().all(|b| b.is_ascii_digit())
+    };
+    let preferred = record.remote_ids.iter().find(|entry| {
+        let matches_source = entry
+            .source_name
+            .as_deref()
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case("imdb"))
+            || entry.kind == Some(2);
+        matches_source && entry.id.as_deref().is_some_and(is_imdb_id)
+    });
+    preferred
+        .or_else(|| {
+            record
+                .remote_ids
+                .iter()
+                .find(|entry| entry.id.as_deref().is_some_and(is_imdb_id))
+        })
+        .and_then(|entry| entry.id.as_deref().map(|s| s.trim().to_owned()))
 }
 
 fn alias_names(aliases: &[Alias]) -> Vec<String> {
@@ -260,5 +288,38 @@ mod tests {
         let no_name: SearchResult =
             serde_json::from_value(serde_json::json!({ "name": null })).unwrap();
         assert!(search_summary(&no_name).is_none());
+    }
+
+    #[test]
+    fn series_extracts_imdb_id_from_remote_ids() {
+        let record: SeriesRecord = serde_json::from_value(serde_json::json!({
+            "id": 332463,
+            "name": "Chi's Sweet Adventure",
+            "remoteIds": [
+                { "id": "tt6356032", "type": 2, "sourceName": "IMDB" },
+                { "id": "115785", "type": 12, "sourceName": "TheMovieDB.com" }
+            ]
+        }))
+        .unwrap();
+        let details = series_details(&record, 332463);
+        assert_eq!(details.media.ids.imdb.as_deref(), Some("tt6356032"));
+    }
+
+    #[test]
+    fn season_numbers_are_deduplicated_and_sorted() {
+        let record: SeriesRecord = serde_json::from_value(serde_json::json!({
+            "id": 332463,
+            "name": "Chi's Sweet Adventure",
+            "seasons": [
+                { "id": 1, "number": 0 },
+                { "id": 2, "number": 1 },
+                { "id": 3, "number": 2 },
+                { "id": 4, "number": 1 },
+                { "id": 5, "number": 0 },
+                { "id": 6, "number": 3 }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(season_numbers(&record), vec![1, 2, 3]);
     }
 }

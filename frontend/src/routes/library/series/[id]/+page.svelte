@@ -9,10 +9,9 @@
     CircleAlert,
     Eye,
     Info,
-    TextSearch,
+    Languages,
     ListX,
     Search,
-    Trash2,
     Tv,
     X,
   } from 'lucide-svelte';
@@ -28,6 +27,8 @@
   import type { LibraryItemDto } from '$lib/api/generated/LibraryItemDto';
   import type { SeriesDetailDto } from '$lib/api/generated/SeriesDetailDto';
   import FileDeleteDialog from '$lib/components/library/FileDeleteDialog.svelte';
+  import EpisodeDetailModal from '$lib/components/media/EpisodeDetailModal.svelte';
+  import type { LibraryFileDto } from '$lib/api/generated/LibraryFileDto';
   import MonitorPanel, {
     type MonitorEpisodeItem,
   } from '$lib/components/library/SeriesMonitorPanel.svelte';
@@ -35,8 +36,6 @@
   import { realExternalId } from '$lib/services/libraryCrud';
   import { tvArrController } from '$lib/components/media/libraryTitleController.svelte';
   import { isFutureEpisode, libraryActions, resolveLibraryPoster } from '$lib/services/libraryCrud';
-  import MediaTracksBadges from '$lib/components/subtitles/MediaTracksBadges.svelte';
-  import SubtitleModal from '$lib/components/subtitles/SubtitleModal.svelte';
   import DubbingBibleLinkCard from '$lib/components/dubbing/DubbingBibleLinkCard.svelte';
   import DubbingContextMenu, {
     type ContextMenuItem,
@@ -44,7 +43,10 @@
   import { isDubbedStatus } from '$lib/api/dubbing';
   import { formatDiskSize } from '$lib/stores/arr';
   import { capabilities } from '$lib/stores/capabilities.svelte';
+  import { downloadStore } from '$lib/stores/downloads.svelte';
   import { dubbingStore } from '$lib/stores/dubbing.svelte';
+  import { episodeCardStatus, indexEpisodeTransfers } from '$lib/utils/mediaCardStatus';
+  import { subtitlesStore, summarizeMediaTracks } from '$lib/stores/subtitles.svelte';
   import { pageHeader } from '$lib/stores/pageHeader.svelte';
   import { ui } from '$lib/stores/ui.svelte';
 
@@ -56,7 +58,7 @@
   let episodes = $state<EpisodeDto[]>([]);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
-  let activeEpisode = $state<EpisodeDto | null>(null);
+  let detailEpisode = $state<EpisodeDto | null>(null);
   let posterFailed = $state(false);
   let expandedSeasons = new SvelteSet<number>();
   let seasonBarEl = $state<HTMLDivElement | undefined>();
@@ -163,11 +165,17 @@
     });
 
     items.push({
-      id: 'subtitles',
-      label: 'Subtitles (VI/EN)',
-      icon: 'subtitles',
+      id: 'localization',
+      label: 'Localization (Sub & Dub)',
+      icon: 'dub',
       separatorBefore: true,
-      onSelect: () => (activeEpisode = ep),
+      onSelect: () => openEpisodeLocalization(ep),
+    });
+    items.push({
+      id: 'details',
+      label: 'Episode Details',
+      icon: 'files',
+      onSelect: () => (detailEpisode = ep),
     });
     items.push({
       id: 'smart-search',
@@ -186,6 +194,12 @@
 
   const realSeriesTvdbId = $derived(realExternalId(series?.tvdb_id));
   const realSeriesTmdbId = $derived(realExternalId(series?.tmdb_id));
+  const episodeTransfers = $derived(
+    indexEpisodeTransfers(downloadStore.allTasks.values(), {
+      tmdbId: realSeriesTmdbId,
+      tvdbId: realSeriesTvdbId,
+    }),
+  );
 
   const resolvedPoster = $derived(resolveLibraryPoster(series?.poster, 'w500'));
   const monitorEpisodes = $derived<MonitorEpisodeItem[]>(
@@ -270,9 +284,9 @@
 
   $effect(() => {
     const id = seriesId;
-    activeEpisode = null;
     posterFailed = false;
     showMonitorModal = false;
+    detailEpisode = null;
     pageHeader.set({
       kind: 'title',
       icon: 'tv',
@@ -378,12 +392,101 @@
     return Math.min(100, Math.round((acquiredEpisodesCount / totalEpisodesCount) * 100));
   });
 
-  const modalTitle = $derived.by(() => {
-    const base = series?.title || 'Series';
-    if (!activeEpisode) return base;
-    const code = episodeCode(activeEpisode);
-    return activeEpisode.title ? `${base} - ${code} · ${activeEpisode.title}` : `${base} - ${code}`;
+  function buildSeasonMissingViEpisodes(seasonNum: number) {
+    return episodesForSeason(seasonNum)
+      .filter((item) => {
+        const fid = toPositiveId(item.file_id);
+        if (!item.has_file || (!fid && !item.file_path)) return false;
+        const tracks = subtitlesStore.getFileTracks(fid);
+        if (!tracks) return true;
+        return summarizeMediaTracks(tracks).vi.kind === 'missing';
+      })
+      .map((item) => ({
+        fileId: toPositiveId(item.file_id),
+        canonicalPath: item.file_path ?? null,
+        season: item.season,
+        episode: item.episode,
+        label: `${episodeCode(item)} · ${item.title || 'Episode'}`,
+      }));
+  }
+
+  function episodeDubTooltip(ep: EpisodeDto): string {
+    const code = episodeCode(ep);
+    const info = ep.file_path ? dubbingStore.infoForPath(ep.file_path) : null;
+    if (info?.status === 'review') return `Review & Start Vietnamese Dub (${code})`;
+    if (info?.status === 'processing') return `Track Active Dubbing (${code})`;
+    if (info && isDubbedStatus(info.status)) return `Re-Dub Vietnamese (${code})`;
+    return `Vietnamese Dub (${code})`;
+  }
+
+  function openEpisodeSubtitles(ep: EpisodeDto) {
+    if (!series) return;
+    const code = episodeCode(ep);
+    const epFileId = toPositiveId(ep.file_id);
+    const titleText = ep.title
+      ? `${series.title} - ${code} · ${ep.title}`
+      : `${series.title} - ${code}`;
+    dubbingStore.openSubtitleHub({
+      title: titleText,
+      fileId: epFileId,
+      tmdbId: realSeriesTmdbId,
+      seriesId: toPositiveId(series.library_id) ?? (Number.isFinite(seriesId) ? seriesId : null),
+      season: ep.season,
+      episode: ep.episode,
+      hasFile: Boolean(ep.has_file),
+      canonicalPath: ep.file_path ?? null,
+      mediaType: 'tv',
+      seasonMissingEpisodes: buildSeasonMissingViEpisodes(ep.season),
+      dubbingScope:
+        ep.has_file && epFileId
+          ? {
+              scope: 'episode',
+              scopeRef: `ep:${epFileId}`,
+              fallbackTitle: `${series.title} · ${code}`,
+            }
+          : null,
+    });
+  }
+
+  $effect(() => {
+    const expanded = [...expandedSeasons];
+    if (expanded.length === 0 || episodes.length === 0) return;
+    const ids = episodes
+      .filter((ep) => expanded.includes(ep.season) && ep.has_file)
+      .map((ep) => toPositiveId(ep.file_id))
+      .filter((id): id is number => id !== null);
+    untrack(() => {
+      for (const id of ids) {
+        void subtitlesStore.loadFileTracks(id);
+      }
+    });
   });
+
+  function fileForEpisode(ep: EpisodeDto | null): LibraryFileDto | null {
+    const fid = toPositiveId(ep?.file_id);
+    if (!fid) return null;
+    return tvArrController.files.find((f) => f.id === fid) ?? null;
+  }
+
+  function openEpisodeLocalization(ep: EpisodeDto) {
+    if (!series) return;
+    const code = episodeCode(ep);
+    const epFileId = toPositiveId(ep.file_id);
+    if (ep.has_file && epFileId && capabilities.has('dubbing')) {
+      void dubbingStore.openForScope('episode', `ep:${epFileId}`, `${series.title} · ${code}`);
+      return;
+    }
+    openEpisodeSubtitles(ep);
+  }
+
+  function openSeasonLocalization(sn: number) {
+    if (!series) return;
+    void dubbingStore.openForScope(
+      'season',
+      `tv:${series.library_id}:s${String(sn).padStart(2, '0')}`,
+      `${series.title} · Season ${sn}`,
+    );
+  }
 
   function episodeCode(ep: Pick<EpisodeDto, 'season' | 'episode'>): string {
     return `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
@@ -474,29 +577,6 @@
     if (ok) reloadSeries();
   }
 
-  async function handleSeasonSearch(seasonNum: number) {
-    if (!series || actionBusy) return;
-    actionBusy = true;
-    await libraryActions.search(
-      'series',
-      Number(series.library_id),
-      { target: 'season', season: seasonNum, episode: null },
-      `${series.title} Season ${seasonNum}`,
-    );
-    actionBusy = false;
-  }
-
-  async function handleEpisodeSearch(ep: EpisodeDto) {
-    if (!series || actionBusy) return;
-    actionBusy = true;
-    await libraryActions.search(
-      'series',
-      Number(series.library_id),
-      { target: 'episode', season: ep.season, episode: ep.episode },
-      `${series.title} ${episodeCode(ep)}`,
-    );
-    actionBusy = false;
-  }
   const groupId = $props.id();
 </script>
 
@@ -717,7 +797,7 @@
                   onclick={() => handleSeasonMonitor(sn, !seasonMonitored)}
                 >
                   <Bookmark
-                    size={18}
+                    size={16}
                     fill={seasonMonitored ? 'currentColor' : 'none'}
                     aria-hidden="true"
                   />
@@ -765,33 +845,46 @@
                   <button
                     type="button"
                     class="ep-icon-btn cui-icon-button"
-                    aria-label={`Automatic search Season ${sn}`}
-                    title={`Automatic search Season ${sn}`}
-                    disabled={actionBusy}
-                    onclick={() => handleSeasonSearch(sn)}
+                    aria-label={`Smart Search Season ${sn}`}
+                    title={`Smart Search Season ${sn}`}
+                    onclick={() => openSeriesSmartSearch(sn)}
                   >
                     <Search size={16} aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    class="ep-icon-btn cui-icon-button"
-                    aria-label={`Interactive search Season ${sn}`}
-                    title={`Interactive search Season ${sn} (Smart Search)`}
-                    onclick={() => openSeriesSmartSearch(sn)}
-                  >
-                    <TextSearch size={16} aria-hidden="true" />
-                  </button>
+                  {#if withFile > 0 || capabilities.has('dubbing')}
+                    <button
+                      type="button"
+                      class="ep-icon-btn cui-icon-button"
+                      aria-label={`Localization Season ${sn}`}
+                      title={`Localization (Sub & Dub) — Season ${sn}`}
+                      disabled={withFile === 0}
+                      onclick={() => openSeasonLocalization(sn)}
+                    >
+                      <Languages size={16} aria-hidden="true" />
+                    </button>
+                  {/if}
                 </div>
               </div>
 
               <Disclosure bodyOnly id="{groupId}-{sn}" open={isExpanded}>
                 <div class="episode-list">
+                  <div class="episode-table-head" aria-hidden="true">
+                    <span>#</span>
+                    <span>Title</span>
+                    <span class="th-air">Air Date</span>
+                    <span class="th-status">Status</span>
+                    <span class="th-actions"></span>
+                  </div>
                   {#each seasonEps as ep (episodeRowKey(ep))}
                     {@const epFileId = toPositiveId(ep.file_id)}
-                    {@const fname = fileBasename(ep.file_path)}
                     {@const code = episodeCode(ep)}
                     {@const isUpcoming = !ep.has_file && isFutureEpisode(ep.air_date)}
                     {@const epMon = ep.monitored ?? series.monitored}
+                    {@const epTracks = subtitlesStore.getFileTracks(epFileId)}
+                    {@const epViKind = epTracks ? summarizeMediaTracks(epTracks).vi.kind : null}
+                    {@const epDubInfo = ep.file_path ? dubbingStore.infoForPath(ep.file_path) : null}
+                    {@const epTransfer = ep.has_file ? null : (episodeTransfers.get(`S${ep.season}E${ep.episode}`) ?? episodeTransfers.get(`S${ep.season}`) ?? null)}
+                    {@const epStatus = episodeCardStatus({ hasFile: ep.has_file, monitored: epMon, isUpcoming, transfer: epTransfer })}
                     <div
                       class="episode-row"
                       class:has-file={ep.has_file}
@@ -801,114 +894,63 @@
                       aria-label={code}
                       oncontextmenu={(e) => openEpisodeContextMenu(e, ep, epFileId, code)}
                     >
-                      <div class="ep-number">
+                      <span class="ep-idx">{ep.episode}</span>
+
+                      <div class="ep-title-col">
                         <button
                           type="button"
-                          class="ep-bookmark-btn cui-icon-button"
-                          class:is-on={epMon}
-                          aria-pressed={epMon}
-                          aria-label={epMon ? `Unmonitor ${code}` : `Monitor ${code}`}
-                          aria-disabled={actionBusy}
-                          onclick={() => handleEpisodeMonitor(ep, !epMon)}
+                          class="ep-title-btn"
+                          title={`View details for ${code} · ${ep.title || 'TBA'}`}
+                          onclick={() => (detailEpisode = ep)}
                         >
-                          <Bookmark
-                            size={18}
-                            fill={epMon ? 'currentColor' : 'none'}
-                            aria-hidden="true"
-                          />
+                          {ep.title || 'TBA'}
                         </button>
-                        <span>{code}</span>
-                      </div>
-
-                      <div class="ep-info">
-                        <div class="ep-title">{ep.title || 'TBA'}</div>
-                        {#if fname || (ep.size_bytes && ep.size_bytes > 0)}
-                          <div class="ep-submeta">
-                            {#if ep.size_bytes && ep.size_bytes > 0}
-                              <span class="ep-date">{formatDiskSize(ep.size_bytes)}</span>
+                        {#if ep.has_file}
+                          <div class="ep-tags-row">
+                            {#if ep.quality_name}
+                              <Tag variant="format" size="xs" label={ep.quality_name} />
                             {/if}
-                            {#if fname}
-                              {#if ep.size_bytes && ep.size_bytes > 0}
-                                <span class="ep-dot" aria-hidden="true">·</span>
-                              {/if}
-                              <span class="ep-filename" title={ep.file_path ?? fname}>{fname}</span>
+                            {#if epViKind && epViKind !== 'missing'}
+                              <Badge tone="success" size="xs">VI</Badge>
+                            {:else}
+                              <Badge tone="neutral" size="xs">No VI</Badge>
+                            {/if}
+                            {#if epDubInfo && isDubbedStatus(epDubInfo.status)}
+                              <Badge tone="info" size="xs">Dub</Badge>
+                            {:else if epDubInfo?.status === 'processing' || epDubInfo?.status === 'review'}
+                              <Badge tone="warning" size="xs">Dubbing</Badge>
                             {/if}
                           </div>
                         {/if}
                       </div>
 
                       <div class="ep-air-col">
-                        <span class="air-label">Air date: </span><span class="ep-date"
-                          >{formatAirDate(ep.air_date)}</span
-                        >
+                        <span class="ep-date">{formatAirDate(ep.air_date)}</span>
                       </div>
 
-                      <div class="ep-tracks">
-                        <MediaTracksBadges
-                          fileId={epFileId}
-                          hasFile={ep.has_file}
-                          compact
-                          dubbingPath={ep.file_path ?? null}
-                          onOpenModal={() => (activeEpisode = ep)}
-                        />
-                      </div>
-
-                      <div
-                        class="ep-status"
-                        title={ep.has_file
-                          ? 'File acquired on disk'
-                          : isUpcoming
-                            ? `Upcoming episode · Airs ${formatAirDate(ep.air_date)}`
-                            : 'Missing episode file'}
-                      >
-                        {#if ep.has_file}
-                          {#if ep.quality_name}
-                            <Tag variant="format" size="xs" label={ep.quality_name} />
-                          {:else}
-                            <Badge tone="success" size="xs">On Disk</Badge>
-                          {/if}
-                        {:else if isUpcoming}
-                          <Badge tone="neutral" size="xs">Unaired</Badge>
-                        {:else}
-                          <Badge tone={epMon ? 'warning' : 'neutral'} size="xs">Missing</Badge>
-                        {/if}
+                      <div class="ep-status">
+                        <Badge tone={epStatus.tone} color={epStatus.color} size="xs" dot>{epStatus.label}</Badge>
                       </div>
 
                       <div class="ep-actions">
                         <button
                           type="button"
                           class="ep-icon-btn cui-icon-button"
-                          aria-label="Auto-search {code}"
-                          title="Automatic search {code}"
-                          disabled={actionBusy}
-                          onclick={() => handleEpisodeSearch(ep)}
+                          aria-label="Smart Search {code}"
+                          title="Smart Search {code}"
+                          onclick={() => openSeriesSmartSearch(ep.season, ep.episode)}
                         >
                           <Search size={16} aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           class="ep-icon-btn cui-icon-button"
-                          aria-label="Choose release for {code}"
-                          title="Interactive search {code} (Smart Search)"
-                          onclick={() => openSeriesSmartSearch(ep.season, ep.episode)}
+                          aria-label="Localization {code}"
+                          title="Localization (Sub & Dub) — {code}"
+                          onclick={() => openEpisodeLocalization(ep)}
                         >
-                          <TextSearch size={16} aria-hidden="true" />
+                          <Languages size={16} aria-hidden="true" />
                         </button>
-                        {#if ep.has_file && epFileId}
-                          <button
-                            type="button"
-                            class="ep-icon-btn cui-icon-button danger"
-                            aria-label="Delete file for {code}"
-                            title="Delete file from disk"
-                            onclick={() =>
-                              (deletingFile = {
-                                id: epFileId,
-                                name: ep.file_path ?? fname ?? code,
-                              })}
-                          >
-                            <Trash2 size={16} aria-hidden="true" />
-                          </button>
-                        {/if}
                       </div>
                     </div>
                   {/each}
@@ -959,15 +1001,34 @@
   {/if}
 </div>
 
-<SubtitleModal
-  open={activeEpisode !== null}
-  onClose={() => (activeEpisode = null)}
-  title={modalTitle}
-  fileId={toPositiveId(activeEpisode?.file_id)}
-  seriesId={toPositiveId(series?.library_id) ?? (Number.isFinite(seriesId) ? seriesId : null)}
-  season={activeEpisode?.season ?? null}
-  episode={activeEpisode?.episode ?? null}
-  hasFile={Boolean(activeEpisode?.has_file)}
+<EpisodeDetailModal
+  open={detailEpisode !== null}
+  episode={detailEpisode}
+  file={fileForEpisode(detailEpisode)}
+  seriesTitle={series?.title ?? 'Series'}
+  monitored={detailEpisode ? (detailEpisode.monitored ?? series?.monitored ?? true) : false}
+  busy={actionBusy}
+  canDub={capabilities.has('dubbing')}
+  onClose={() => (detailEpisode = null)}
+  onToggleMonitor={() => detailEpisode && void handleEpisodeMonitor(detailEpisode, !(detailEpisode.monitored ?? series?.monitored ?? true))}
+  onSmartSearch={() => {
+    const ep = detailEpisode;
+    detailEpisode = null;
+    if (ep) openSeriesSmartSearch(ep.season, ep.episode);
+  }}
+  onLocalization={() => {
+    const ep = detailEpisode;
+    detailEpisode = null;
+    if (ep) openEpisodeLocalization(ep);
+  }}
+  onDeleteFile={() => {
+    const ep = detailEpisode;
+    const fid = toPositiveId(ep?.file_id);
+    detailEpisode = null;
+    if (ep && fid) {
+      deletingFile = { id: fid, name: ep.file_path ?? fileBasename(ep.file_path) ?? episodeCode(ep) };
+    }
+  }}
 />
 
 <FileDeleteDialog
@@ -1059,8 +1120,7 @@
     background: var(--cui-surface-focus);
     border-bottom: 1px solid var(--cui-glass-border);
   }
-  .bookmark-btn.is-on,
-  .ep-bookmark-btn.is-on {
+  .bookmark-btn.is-on {
     color: var(--cui-primary);
   }
   .season-acc-toggle {
@@ -1348,14 +1408,35 @@
     flex-wrap: wrap;
   }
   .episode-list {
+    --ep-grid-cols: 3rem minmax(0, 1fr) 7rem 7.75rem 5.5rem;
     display: flex;
     flex-direction: column;
   }
-  .episode-row {
-    display: flex;
+  .episode-table-head {
+    display: grid;
+    grid-template-columns: var(--ep-grid-cols);
     align-items: center;
-    gap: var(--cui-space-md);
-    padding: var(--cui-space-sm) var(--cui-space-md);
+    gap: 0.75rem;
+    padding: 0.45rem var(--cui-space-md);
+    border-bottom: 1px solid var(--cui-line);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--cui-text-tertiary);
+  }
+
+  .th-air,
+  .th-status {
+    text-align: end;
+  }
+
+  .episode-row {
+    display: grid;
+    grid-template-columns: var(--ep-grid-cols);
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.55rem var(--cui-space-md);
     border-bottom: 1px solid var(--cui-glass-border);
     transition: background var(--cui-duration-fast) var(--cui-ease-out);
   }
@@ -1369,89 +1450,95 @@
     background: var(--cui-surface-hover);
   }
 
-  .ep-number {
-    display: flex;
-    align-items: center;
-    gap: var(--cui-space-xxs);
+  .ep-idx {
     font-family: var(--cui-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--cui-text-xs);
     font-weight: 700;
-    color: var(--cui-primary);
-    min-width: 92px;
-    flex-shrink: 0;
+    color: var(--cui-text-secondary);
   }
 
-  .episode-row.missing .ep-number {
+  .episode-row.missing .ep-idx {
     color: var(--cui-text-tertiary);
   }
 
-  .ep-info {
-    flex: 1;
+  .ep-title-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
     min-width: 0;
   }
 
-  .ep-title {
+  .ep-tags-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .ep-title-col :global(.tag),
+  .ep-title-col :global(.badge) {
+    flex-shrink: 0;
+  }
+
+  .ep-title-btn {
+    max-width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: start;
     font-size: var(--cui-text-sm);
     font-weight: 600;
     color: var(--cui-text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .episode-row.missing .ep-title {
-    color: var(--cui-text-secondary);
-  }
-
-  .ep-submeta {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 3px;
-    min-width: 0;
-  }
-  .ep-air-col {
-    min-width: 6.5rem;
-    text-align: end;
-    flex-shrink: 0;
-  }
-  .ep-date,
-  .ep-dot,
-  .ep-filename {
-    font-family: var(--cui-font-mono);
-    font-size: var(--cui-text-xs);
-    color: var(--cui-text-secondary);
-  }
-  .ep-date {
-    flex-shrink: 0;
-    font-variant-numeric: tabular-nums;
-  }
-  .ep-filename {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    cursor: pointer;
   }
-  .ep-tracks {
-    max-width: 27%;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
+
+  .ep-title-btn:hover,
+  .ep-title-btn:focus-visible {
+    color: var(--cui-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .episode-row.missing .ep-title-btn {
+    color: var(--cui-text-secondary);
+  }
+
+  .ep-air-col {
+    text-align: end;
     flex-shrink: 0;
   }
+
+  .ep-date {
+    font-family: var(--cui-font-mono);
+    font-size: var(--cui-text-xs);
+    color: var(--cui-text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   .ep-status {
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
-    min-width: 6.25rem;
-    flex-shrink: 0;
+    gap: 4px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
   }
+
   .ep-actions {
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: 2px;
     flex-shrink: 0;
   }
+
   .empty-episodes {
     position: relative;
     display: flex;
@@ -1481,128 +1568,34 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  @container (max-width: 53rem) {
+  @container (max-width: 48rem) {
+    .episode-table-head {
+      display: none;
+    }
     .episode-row {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas: 'code title status' 'air tracks actions';
+      grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+      grid-template-areas:
+        "idx title actions"
+        ". air status";
       gap: 0.25rem 0.5rem;
-      padding: 0.5rem;
+      padding: 0.55rem 0.6rem;
     }
-    .ep-number {
-      grid-area: code;
+    .ep-idx {
+      grid-area: idx;
     }
-    .ep-info {
+    .ep-title-col {
       grid-area: title;
     }
     .ep-air-col {
       grid-area: air;
-      min-width: 0;
       text-align: start;
-      font-size: var(--cui-text-xs);
-    }
-    .ep-tracks {
-      grid-area: tracks;
-      max-width: 100%;
     }
     .ep-status {
       grid-area: status;
-      min-width: 0;
-      justify-content: flex-end;
     }
     .ep-actions {
       grid-area: actions;
     }
-    .air-label {
-      display: inline;
-      color: var(--cui-text-secondary);
-      font-size: var(--cui-text-xs);
-    }
-  }
-  @container (max-width: 33rem) {
-    .episode-row {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 8.75rem);
-      grid-template-areas: 'code status' 'title title' 'tracks tracks' 'air actions';
-    }
-    .ep-tracks :global(.tracks-strip) {
-      max-width: 100%;
-    }
-  }
-  @media (max-width: 768px) {
-    .season-bar {
-      flex-direction: column;
-      align-items: stretch;
-      min-height: auto;
-    }
-    .season-stats {
-      border-left: 0;
-      border-top: 1px solid var(--cui-line);
-      padding: var(--cui-space-xs) var(--cui-space-sm);
-      justify-content: space-between;
-    }
-    .series-detail .detail-grid {
-      padding-bottom: calc(
-        var(--cui-mobile-bottom-nav-height) + var(--cui-mobile-safe-area-bottom) +
-          var(--cui-space-lg)
-      );
-    }
-    .series-detail .hero-content {
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      padding: 1.25rem 1rem;
-    }
-    .series-detail .hero-poster {
-      width: 104px;
-    }
-    .hero-title-row,
-    .hero-title-lead {
-      justify-content: center;
-    }
-    .series-detail h1 {
-      font-size: var(--cui-text-2xl);
-    }
-    .hero-meta,
-    .hero-stats {
-      flex-wrap: wrap;
-      justify-content: center;
-    }
-    .hero-progress {
-      max-width: 100%;
-    }
-  }
-  .season-accordion button:focus-visible {
-    outline: 2px solid var(--cui-primary);
-    outline-offset: 2px;
-  }
-  .season-accordion button:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-  .ep-icon-btn.danger {
-    color: var(--cui-danger);
-  }
 
-  @container (max-width: 22rem) {
-    .season-acc-header {
-      padding: 0.5rem;
-      gap: 0.25rem;
-    }
-    .season-acc-toggle {
-      gap: 0.375rem;
-    }
-    .season-acc-actions {
-      width: 100%;
-      justify-content: flex-end;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .sk-line,
-    .sk-ep-row,
-    .hero-progress-fill,
-    .episode-row {
-      animation: none;
-      transition: none;
-    }
   }
 </style>

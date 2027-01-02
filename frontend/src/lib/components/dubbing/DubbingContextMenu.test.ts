@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import contextMenuSrc from './DubbingContextMenu.svelte?raw';
 import engineOverridesSrc from './DubbingEngineOverrides.svelte?raw';
-import handoverModalSrc from './DubbingHandoverModal.svelte?raw';
 import jobModalSrc from './DubbingJobModal.svelte?raw';
 import prepStepsSrc from './DubbingPrepSteps.svelte?raw';
 import voicePickerSrc from './DubbingVoicePicker.svelte?raw';
@@ -18,6 +17,7 @@ import dubbingStoreSrc from '../../stores/dubbing.svelte.ts?raw';
 import dubbingApiSrc from '../../api/dubbing.ts?raw';
 import libraryItemMenuSrc from '../library/LibraryItemMenu.svelte?raw';
 import titleFilesPanelSrc from '../media/TitleFilesPanel.svelte?raw';
+import episodeDetailModalSrc from '../media/EpisodeDetailModal.svelte?raw';
 import collectionPageSrc from '../../../routes/collection/[id]/+page.svelte?raw';
 import librarySeriesPageSrc from '../../../routes/library/series/[id]/+page.svelte?raw';
 import libraryMoviePageSrc from '../../../routes/library/movie/[id]/+page.svelte?raw';
@@ -58,7 +58,6 @@ describe('Dubarr design-system and English copy alignment', () => {
     const files: Array<[string, string]> = [
       ['DubbingContextMenu.svelte', contextMenuSrc],
       ['DubbingEngineOverrides.svelte', engineOverridesSrc],
-      ['DubbingHandoverModal.svelte', handoverModalSrc],
       ['DubbingJobModal.svelte', jobModalSrc],
       ['DubbingPrepSteps.svelte', prepStepsSrc],
       ['DubbingVoicePicker.svelte', voicePickerSrc],
@@ -74,6 +73,7 @@ describe('Dubarr design-system and English copy alignment', () => {
       ['dubbing.ts', dubbingApiSrc],
       ['LibraryItemMenu.svelte', libraryItemMenuSrc],
       ['TitleFilesPanel.svelte', titleFilesPanelSrc],
+      ['EpisodeDetailModal.svelte', episodeDetailModalSrc],
       ['collection/[id]/+page.svelte', collectionPageSrc],
       ['library/series/[id]/+page.svelte', librarySeriesPageSrc],
       ['library/movie/[id]/+page.svelte', libraryMoviePageSrc],

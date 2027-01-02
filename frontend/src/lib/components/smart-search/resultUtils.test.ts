@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
 import {
   adaptSearchRowToRaw,
-  availableSourceTabs,
+  sourceTabs,
   classifyDeliveryTier,
   compactRejectionReason,
   enrichSmartSearchResponse,
@@ -11,12 +11,16 @@ import {
   humanizeQualityRung,
   humanizeRejectionReason,
   matchesSourceFilter,
+  matchesReleaseTags,
   normalizeSearchResult,
   rankReleases,
   releaseSummary,
   resultBadges,
   resultSource,
   seasonCoverage,
+  seasonPackageReleases,
+  seasonReleaseView,
+  type RawSearchResult,
   isSeasonPackSource,
   collectResultFiles,
   summarizeVerdict,
@@ -52,7 +56,7 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
       }),
     );
     expect(
-      episodeReleaseRow(1, { episode_number: 1, files: [rejected] }, 'all', new Set()).missing,
+      episodeReleaseRow(1, { episode_number: 1 }, [rejected], false).missing,
     ).toBe(true);
   });
 
@@ -298,11 +302,11 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
       debrid: 1,
       torrent: 2,
     });
-    expect(availableSourceTabs(grouped)).toEqual([
+    expect(sourceTabs).toEqual([
       ['all', 'All'],
-      ['fshare', 'Fshare'],
       ['torrent', 'Torrent'],
-      ['debrid', 'TorBox'],
+      ['debrid', 'Debrid'],
+      ['fshare', 'Fshare'],
     ]);
 
     const files = grouped.groups[0].files;
@@ -543,19 +547,52 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     expect(ranked[1]?.name).toBe('Blocklisted.4K.Remux.mkv');
   });
 
+  it.each([2, 9])('keeps Grab full pack scoped to season %i with only E01 known', (season) => {
+    const name = `Show.S0${season}E01.mkv`;
+    const result = makeRow({
+      id: 'pack',
+      name: 'Show Complete',
+      coverage: { kind: 'multi_season', seasons: [2, 9] },
+      cache: { kind: 'cached', provider: 'torbox' },
+      files: [{ name, path: `Show/${name}`, size_bytes: 100, file_id: 1, season, episodes: [1] }],
+    });
+    const grouped = groupSearchRowsToLegacyResponse([result], {}, [], 'tv');
+    const group = grouped.seasons.find((s) => s.season === season)!;
+    const [pack] = seasonPackageReleases(group, 'all');
+    expect(pack._grabTarget).toEqual({ kind: 'season', season });
+    expect(pack.download_ref).toBe('cand-pack');
+    expect(pack.file_idx).toBeUndefined();
+    expect(pack.coveredEpisodes).toEqual([1]);
+    expect(seasonPackageReleases(group, 'all', 1)[0].file_idx).toBe(1);
+  });
+
+  it('retains the exact file and season for a seasonless episode inside an S03 pack', () => {
+    const file = { name: '07.mkv', path: 'Summer Vacation/07.mkv', episodes: [7], size_bytes: 100 };
+    const pack = makeRow({
+      id: 'erai',
+      name: 'Chis.Sweet.Adventure.S03.1080p',
+      coverage: { kind: 'season_pack', season: 3 },
+      files: [file],
+      sources: ['torbox-1'],
+      cache: { kind: 'cached', provider: 'torbox-1' },
+    });
+    const { seasons } = groupSearchRowsToLegacyResponse([pack], { 'torbox-1': 'TorBox' }, []);
+    expect(seasons[0].packages?.[0].episodeFiles?.[7]?.packFiles).toEqual([{ ...file, season: 3 }]);
+  });
+
   it('counts verified pack manifest episodes in seasonCoverage while exposing gaps', () => {
     const grouped = groupSearchRowsToLegacyResponse(
       [
         makeRow({
           id: 'spidey-s01',
-          name: 'Marvels Spidey And His Amazing Friends S01 1080p HULU WEBRip DDP5 1 x264-LAZY',
+          name: 'Marvels Spidey And His Amazing Friends S01 VIE.DUB 1080p HULU WEBRip DDP5 1 x264-LAZY',
           coverage: { kind: 'season_pack', season: 1 },
           cache: { kind: 'cached', provider: 'torbox-1' },
           sources: ['torbox-1'],
           files: [
             {
-              name: 'Marvels.Spidey.S01E01.1080p.mkv',
-              path: 'Marvels.Spidey.S01/Marvels.Spidey.S01E01.1080p.mkv',
+              name: 'Marvels.Spidey.S01E01.VIE.SUB.1080p.mkv',
+              path: 'Marvels.Spidey.S01.VIE.DUB/Marvels.Spidey.S01E01.VIE.SUB.1080p.mkv',
               size_bytes: 950_000_000,
               file_id: 0,
               season: 1,
@@ -595,6 +632,10 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     expect(season.packages![0].packFiles).toHaveLength(2);
     expect(season.packages![0].episodeFiles?.[1]?.file_idx).toBe(0);
     expect(season.packages![1].coveredEpisodes).toEqual([]);
+    const dubbed = seasonReleaseView(season, 'debrid', ['VIE.DUB']);
+    expect(dubbed.packages[0].packFiles).toHaveLength(2);
+    expect(dubbed.episodes).toEqual([]);
+    expect(seasonReleaseView(season, 'debrid', ['VIE.SUB']).episodes[0]?.releases[0]?.file_idx).toBe(0);
 
     const cov = seasonCoverage(season, 'all', new Set(['S01E03']));
     expect(cov.covered).toBe(2);
@@ -705,4 +746,69 @@ describe('smart-search resultUtils v3 adapter & DebridUI stream intelligence', (
     expect(grouped.total_found).toBe(2);
     expect(grouped.sources).toEqual({ fshare: 1, torrent: 1 });
   });
+});
+
+
+it('sorts known sizes and seeders before unknown values without mutating the ranked candidates', () => {
+  const rows = [
+    { name: 'Unknown', size: 0, inspection_score: 40 },
+    { name: 'Large', size_bytes: 200, seeders: 3, inspection_score: 30 },
+    { name: 'Small', size: 100, seeders: 0, inspection_score: 20 },
+    { name: 'Equal', size: 200, seeders: 9, inspection_score: 10 },
+  ];
+  const names = (results: RawSearchResult[]) => results.map(({ name }) => name);
+  expect(names(rankReleases(rows))).toEqual(['Unknown', 'Large', 'Small', 'Equal']);
+  expect(names(rankReleases(rows, 'size-asc'))).toEqual(['Small', 'Large', 'Equal', 'Unknown']);
+  expect(names(rankReleases(rows, 'size-desc'))).toEqual(['Large', 'Equal', 'Small', 'Unknown']);
+  expect(names(rankReleases(rows, 'seeders'))).toEqual(['Equal', 'Large', 'Small', 'Unknown']);
+  expect(names(rows)).toEqual(['Unknown', 'Large', 'Small', 'Equal']);
+});
+
+it('filters episode and pack release options by tag and source without narrowing coverage or manifests', () => {
+  const dubbed = { name: 'Dubbed', vietdub: true, result_source: 'torrent' };
+  const sub = { name: 'Subtitled', quality_tags: ['viet_sub'], result_source: 'torrent' };
+  const fshareSub = { name: 'Episode.Phụ đề', result_source: 'fshare' };
+  const file = { name: 'Episode 4', path: 'Episode 4', size_bytes: 42, episodes: [4], file_id: 7 };
+  const season = {
+    season: 1, episode_numbers: [1, 2, 3, 4],
+    packages: [{ result: { ...dubbed, size: 100 }, coveredEpisodes: [4],
+      episodeFiles: { 4: { ...sub, size: 42, file_idx: 7, download_ref: 'pack' } }, packFiles: [file] }],
+    episodes_grouped: [
+      { episode_number: 1, files: [fshareSub, dubbed] },
+      { episode_number: 2, files: [] },
+      { episode_number: 3, files: [sub] },
+      { episode_number: 4, files: [] },
+    ],
+  };
+  expect(matchesReleaseTags(fshareSub, ['VIE.SUB'])).toBe(true);
+  expect(matchesReleaseTags({ name: 'English.Subtitles' }, ['VIE.SUB'])).toBe(false);
+  const subtitleView = seasonReleaseView(season, 'torrent', ['VIE.SUB']);
+  expect(subtitleView.packages).toEqual([]);
+  expect(subtitleView.episodes.map(({ ep }) => ep.episode_number)).toEqual([3, 4]);
+  expect(subtitleView.episodes[1]?.releases).toMatchObject([{ file_idx: 7, download_ref: 'pack' }]);
+  expect(seasonReleaseView(season, 'fshare', ['VIE.SUB']).episodes.map(({ ep }) => ep.episode_number)).toEqual([1]);
+  expect(seasonReleaseView(season, 'all', ['VIE.DUB']).packages[0]).toMatchObject({
+    packageSelection: true, packFiles: [file], coveredEpisodes: [4],
+  });
+  expect(seasonReleaseView(season, 'all', ['VIE.DUB'], 'recommended', 1).packages).toEqual([]);
+  expect(seasonCoverage(subtitleView.season).missing).toBe(1);
+  expect(seasonReleaseView(season, 'all').episodes).toHaveLength(4);
+});
+
+it('matches every selected tag without treating generic subs or VIE.SUB as a dub', () => {
+  const file = { name: 'Movie.VIE.SUB.1080p.WEB-DL', quality_tags: ['AV1'] };
+  expect(matchesReleaseTags(file, ['VIE.SUB', '1080p', 'WEB-DL', 'AV1'])).toBe(true);
+  expect(matchesReleaseTags(file, ['VIE.DUB'])).toBe(false);
+  expect(matchesReleaseTags({ name: 'Movie.SUB.1080p' }, ['VIE.SUB'])).toBe(false);
+});
+
+it('sorts by profile verdict score, including zero and rejected scores, not inspection score', () => {
+  const verdict = { accepted: true, total_score: 0, quality_rung: null, source_tier: 'torrent', matched_traits: [], rejection_reasons: [] };
+  const rows: RawSearchResult[] = [
+    { name: 'No verdict', inspection_score: 100 },
+    { name: 'Zero', verdict },
+    { name: 'Rejected', verdict: { ...verdict, accepted: false, total_score: -20 } },
+    { name: 'Higher', verdict: { ...verdict, total_score: 40 } },
+  ];
+  expect(rankReleases(rows, 'profile').map(({ name }) => name)).toEqual(['Higher', 'Zero', 'Rejected', 'No verdict']);
 });

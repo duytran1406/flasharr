@@ -293,3 +293,73 @@ fn interval_selection_prefers_active_when_there_are_items() {
 struct Params {
     rid: i64,
 }
+
+#[tokio::test]
+async fn completion_waits_for_verified_files_and_retries_without_a_new_delta() {
+    use crate::qbittorrent::models::TorrentFile;
+    use flasharr_core::ports::{ClientEvent, ClientItemState};
+    let calls = Arc::new(AtomicU32::new(0));
+    let count = calls.clone();
+    let app = sync_server(r#"{"rid":2,"torrents":{"aaa":{"name":"Custom title","content_path":"/downloads/Pack","state":"stalledUP","progress":1.0,"tags":"flasharr:one"}}}"#)
+        .route("/api/v2/torrents/files", get(move || {
+            let n = count.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n == 0 {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                axum::Json(serde_json::json!([
+                    {"name":"Pack/S02E13.avi","index":0,"size":100,"progress":1.0,"priority":1},
+                    {"name":"Pack/skip.avi","index":1,"size":100,"progress":0.0,"priority":0}
+                ])).into_response()
+            }
+        }));
+    let syncer = make_syncer(start_server(app).await);
+    let mut events = syncer.events.subscribe();
+    {
+        let mut mirror = syncer.mirror.lock().await;
+        mirror.apply(
+            serde_json::from_str(
+                r#"{"rid":1,"torrents":{"aaa":{"state":"downloading","tags":"flasharr:one"}}}"#,
+            )
+            .unwrap(),
+        );
+        mirror.set_files(
+            "aaa",
+            Mirror::files_to_snapshots(
+                "Pack",
+                &[TorrentFile {
+                    name: "Pack/S02E13.avi".into(),
+                    size: 100,
+                    priority: 1,
+                    progress: 0.87,
+                    ..Default::default()
+                }],
+            ),
+        );
+    }
+    *syncer.cleaner.lock().await = super::QBitCleaner::new(super::QBitCleanupPolicy {
+        malware_guard_enabled: false,
+        ..Default::default()
+    });
+    syncer.poll_once().await.unwrap();
+    assert_eq!(
+        syncer.snapshot().await[0].state,
+        ClientItemState::Downloading
+    );
+    syncer.poll_once().await.unwrap();
+    let item = &syncer.snapshot().await[0];
+    assert_eq!(item.state, ClientItemState::Finished);
+    assert_eq!(item.files[0].name, "S02E13.avi");
+    assert_eq!(item.files[0].done_bytes, 100);
+    assert!(!item.files[1].selected);
+    let mut finished = 0;
+    while let Ok(ClientEvent::Changed(item)) = events.try_recv() {
+        if item.state == ClientItemState::Finished {
+            finished += 1;
+            assert!(item.files[0].ready);
+        }
+    }
+    assert_eq!(finished, 1);
+    syncer.poll_once().await.unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

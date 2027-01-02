@@ -25,12 +25,13 @@
   import { loadMediaPosterIndex, type MediaPosterIndex } from '$lib/utils/mediaPosterLookup';
   import {
     buildTitleBatchGroups,
+    filterBatchGroups,
+    seasonToBatchGroup,
     titleGroupsToDisplayRows,
     type BatchSubItem,
   } from '$lib/components/downloads/batchHierarchy';
   import {
     countSources,
-    filterBatchGroups,
     getDefaultSortDirection,
     isDebridTask,
     isTorrentTask,
@@ -112,9 +113,9 @@
   let titleBatchGroups = $derived(buildTitleBatchGroups(downloadStore.allTaskList, sourceFilter));
   let filteredBatches = $derived(filterBatchGroups(titleBatchGroups, searchQuery, statusFilter));
   let mediaRecordCount = $derived(filteredBatches.length);
-  let allDisplayRows = $derived<DisplayRow[]>(titleGroupsToDisplayRows(filteredBatches));
+  let allDisplayRows = $derived<DisplayRow[]>(titleGroupsToDisplayRows(filteredBatches, statusFilter));
   let sortedDisplayRows = $derived(sortDisplayRows(allDisplayRows, sortBy, sortDir));
-  let pageSize = $derived(downloadStore.pagination.limit || 9);
+  let pageSize = $derived(downloadStore.pagination.limit || 12);
   let totalFilteredRows = $derived(sortedDisplayRows.length);
   let totalPages = $derived(Math.max(1, Math.ceil(totalFilteredRows / pageSize)));
   let effectivePage = $derived(Math.min(Math.max(1, downloadStore.pagination.page), totalPages));
@@ -133,29 +134,12 @@
   );
   let liveDetailsBatch = $derived.by(() => {
     if (!detailsBatch) return null;
-    const direct = titleBatchGroups.find((g) => g.batchId === detailsBatch!.batchId);
+    const direct = filteredBatches.find((g) => g.batchId === detailsBatch!.batchId);
     if (direct) return direct;
     // Season sub-group lookup (`<seriesBatchId>:s:<season>`)
-    for (const g of titleBatchGroups) {
+    for (const g of filteredBatches) {
       const season = g.seasons?.find((s) => s.key === detailsBatch!.batchId);
-      if (season) {
-        return {
-          ...detailsBatch,
-          downloads: season.downloads,
-          totalItems: season.totalItems,
-          totalSize: season.totalSize,
-          downloaded: season.downloaded,
-          progress: season.progress,
-          speed: season.speed,
-          source: season.source,
-          activeCount: season.activeCount,
-          completedCount: season.completedCount,
-          failedCount: season.failedCount,
-          pausedCount: season.pausedCount,
-          queuedCount: season.queuedCount,
-          createdAt: season.createdAt,
-        };
-      }
+      if (season) return seasonToBatchGroup(g, season);
     }
     return detailsBatch;
   });
@@ -234,6 +218,11 @@
   });
 
   function applyStatusFilter(status: string) {
+    if (statusFilter !== status) {
+      clearSelection();
+      hideContextMenu();
+      detailsBatch = null;
+    }
     statusFilter = status;
     downloadStore.setStatusFilter(status === 'ALL' ? null : (status as DownloadState));
   }
@@ -359,13 +348,14 @@
   }
 
   async function handleBatchAction(action: BatchAction, group: BatchGroup) {
-    const memberIds = group.downloads.map((t) => t.id);
+    const memberIds = group.actionTaskIds ?? group.downloads.map((t) => t.id);
+    if (!memberIds.length) return;
     try {
       if (action === 'delete') {
         deleteConfirmBatch = {
           batchId: group.batchId,
           batchName: group.batchName,
-          itemCount: group.totalItems,
+          itemCount: memberIds.length,
           taskIds: memberIds,
         };
         hideContextMenu();
@@ -487,7 +477,8 @@
 
   /** Start a 500ms long press that opens a context menu at the press point. */
   function startLongPress(e: PointerEvent, open: (e: MouseEvent) => void) {
-    if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea')) return;
+    const control = (e.target as Element | null)?.closest('button, a, input, select, textarea');
+    if (control && control !== e.currentTarget) return;
     if (longPressPointerId !== null) {
       cancelLongPress();
       return;
@@ -547,11 +538,11 @@
     const table = e.target.closest('.data-table')!;
     const list = pagedDisplayRows.flatMap((row) =>
       row.kind === 'download'
-        ? [row.download]
+        ? row.showJob === false ? [] : [row.download]
         : expandedBatches.has(row.group.batchId)
-          ? row.group.downloads
+          ? row.group.downloads.filter(({ id }) => row.group.actionTaskIds?.includes(id) ?? true)
           : [],
-    );
+    ).filter((task) => table.querySelector(`[data-download-id="${CSS.escape(task.id)}"]`));
     if (!list.length) return;
     const index = selectedRowId ? list.findIndex((task) => task.id === selectedRowId) : -1;
 
@@ -629,7 +620,8 @@
             group.downloads.some((d) => d.id === selectedRowId),
           );
           if (batch) {
-            const memberIds = batch.downloads.map((d) => d.id);
+            const memberIds = batch.actionTaskIds ?? batch.downloads.map((d) => d.id);
+            if (!memberIds.length) break;
             if (batch.pausedCount > 0) {
               void downloadStore.resumeBatch(batch.batchId, memberIds);
             } else if (batch.activeCount > 0 || batch.queuedCount > 0) {
@@ -760,6 +752,7 @@
       onToggleMobileCard={toggleMobileCard}
       onToggleMobileBatch={toggleMobileBatch}
       onStartCardLongPress={(e, id) => startLongPress(e, (me) => showContextMenu(me, id))}
+      onBatchContextMenu={showBatchContextMenu}
       onStartBatchLongPress={(e, group) =>
         startLongPress(e, (me) => showBatchContextMenu(me, group))}
       onMoveLongPress={moveLongPress}
@@ -776,6 +769,7 @@
       }}
       onShowDeleteConfirm={(task) => (deleteConfirmTask = task)}
       onCopySafeSource={copySafeSource}
+      onCopyError={copyError}
       onPage={setPage}
       onPageSizeChange={setPageSize}
       onResumeAll={resumeAll}

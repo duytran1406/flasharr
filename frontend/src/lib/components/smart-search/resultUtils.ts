@@ -11,7 +11,9 @@
 import type { PackFileDto } from '$lib/api/generated/PackFileDto';
 import type { ReleaseVerdictDto } from '$lib/api/generated/ReleaseVerdictDto';
 import type { SearchRowDto } from '$lib/api/generated/SearchRowDto';
+import type { TargetDto } from '$lib/api/generated/TargetDto';
 import {
+  extractStructuredTags,
   formatDebridBadgeCode,
   isOpaquePluginUuid,
   normalizeDebridProviderName,
@@ -19,7 +21,7 @@ import {
   type DebridCacheState,
   type DebridProviderName,
 } from '$lib/components/debrid/debridStreamParser';
-import { humanizeQualityRung } from './verdictHelpers';
+import { humanizeQualityRung, humanizeTraitLabel } from './verdictHelpers';
 
 // ============================================================================
 // Types
@@ -73,7 +75,8 @@ export interface RawSearchResult {
   coveredEpisodes?: number[];
   /** Verified inner media files returned by a Debrid pack manifest. */
   packFiles?: PackFileDto[];
-  _episodeContext?: { season: number; episode: number };
+  /** The clicked action, independent of the lead candidate's coverage. */
+  _grabTarget?: Exclude<TargetDto, { kind: 'movie' }>;
   resultSource?: string;
   providerId?: string;
   inspectionScore?: number;
@@ -88,6 +91,7 @@ export interface RawSearchResult {
   behaviorHints?: { filename?: string; [key: string]: unknown };
   dolbyVision?: boolean;
   verdict?: ReleaseVerdictDto | null;
+  delivery_kind?: 'torrent' | 'debrid_cached' | 'hosted_file' | 'direct_stream' | 'hls_stream';
   [key: string]: unknown;
 }
 
@@ -162,10 +166,11 @@ export interface SmartSearchResponseLike {
 export type Availability = 'cached' | 'partially_cached' | 'unknown' | (string & {});
 
 /** `fshare` | `torrent` | `debrid` | other provider ids. */
-export type ResultSource = 'fshare' | 'torrent' | 'debrid' | (string & {});
+export type ResultSource = 'fshare' | 'torrent' | 'debrid' | 'stream' | (string & {});
 
 /** Source tab filter: `all`, `best` or a ResultSource. */
 export type SourceFilter = 'all' | 'best' | ResultSource;
+export type ReleaseSort = 'recommended' | 'size-asc' | 'size-desc' | 'seeders' | 'profile';
 
 export interface ReleaseSummary {
   /** humanised match type ("Exact", "Alias", ...) or Debrid/indexer provenance */
@@ -268,6 +273,9 @@ const KNOWN_DEBRID_SLUGS = new Set([
  * when instant-cached, otherwise as `torrent`.
  */
 export function resultSource(result: RawSearchResult): ResultSource {
+  if (result.delivery_kind === 'hls_stream' || result.delivery_kind === 'direct_stream') {
+    return 'stream';
+  }
   const source =
     result.result_source ??
     result.resultSource ??
@@ -294,6 +302,7 @@ export function resultSource(result: RawSearchResult): ResultSource {
     const parsed = parseDebridStreamMeta(result.raw_title ?? result.name ?? '');
     if (parsed.debridCacheState === 'instant') return 'debrid';
   }
+  if (lower === 'stream' || lower === 'hls_stream' || lower === 'direct_stream') return 'stream';
   if (lower === 'torrent' || lower === 'native_torrent' || lower === 'stremio') return 'torrent';
   return source;
 }
@@ -386,8 +395,10 @@ function matchTypeRank(result: RawSearchResult): number {
  * Stable ranking: inspection score ↓, instant-cached Debrid boost, match type,
  * seeders ↓, total score ↓, score ↓, original order.
  */
-export function rankReleases<T extends RawSearchResult>(files: T[]): T[] {
-  return files
+export function rankReleases<T extends RawSearchResult>(
+  files: T[], sort: ReleaseSort = 'recommended',
+): T[] {
+  const ranked = files
     .map((file, index) => ({ file, index }))
     .sort((a, b) => {
       const aAccepted = a.file.verdict ? (a.file.verdict.accepted ? 1 : -1) : 0;
@@ -425,6 +436,49 @@ export function rankReleases<T extends RawSearchResult>(files: T[]): T[] {
       );
     })
     .map(({ file }) => file);
+
+  if (sort === 'recommended') return ranked;
+  // Stable ties retain the recommended order. Unknown values always come last.
+  return ranked.map((file) => ({
+    file, value: sort === 'profile' ? firstNumber(file.verdict, 'total_score')
+      : sort === 'seeders' ? firstNumber(file, 'seeders') : releaseSize(file),
+  })).sort(({ value: a }, { value: b }) =>
+    sort === 'size-asc' && a !== null && b !== null ? a - b : compareNullableDesc(a, b),
+  ).map(({ file }) => file);
+}
+
+function releaseSize(file: RawSearchResult): number | null {
+  return [file.size, file.size_bytes].find(
+    (size): size is number => typeof size === 'number' && Number.isFinite(size) && size > 0,
+  ) ?? null;
+}
+
+export const releaseTagLabels = [
+  'VIE.DUB', 'VIE.SUB', 'VIE', 'MULTI', '4K', '1440p', '1080p', '720p', '480p',
+  'DV', 'HDR10+', 'HDR', 'IMAX', 'REMUX', 'BluRay', 'WEB-DL', 'WEBRip',
+  'HEVC', 'AV1', 'Atmos', 'TrueHD', 'DTS-HD', 'DDP',
+] as const;
+export type ReleaseTag = typeof releaseTagLabels[number];
+
+export function releaseTags(file: RawSearchResult, titleTags = extractStructuredTags(file.raw_title ?? file.name ?? '').map(({ label }) => label)): Set<ReleaseTag> {
+  const manifestFile = file.coverage?.kind === 'season_pack' && file.packageSelection === false;
+  const labels = new Set([
+    ...titleTags,
+    ...(file.quality_tags ?? []).map(humanizeTraitLabel),
+    ...(!manifestFile ? (file.verdict?.matched_traits ?? []).map(({ label }) => humanizeTraitLabel(label)) : []),
+    ...extractStructuredTags(file.resolution ?? file.quality_name ?? file.quality ?? '').map(({ label }) => label),
+  ].map((tag) => tag.toLowerCase()));
+  if (file.vietsub || labels.has('vietsub')) labels.add('vie.sub');
+  if (file.vietdub || labels.has('vietdub')) labels.add('vie.dub');
+  if (file.dolby_vision || labels.has('dolby vision')) labels.add('dv');
+  if (file.hdr && !labels.has('hdr10+')) labels.add('hdr');
+  return new Set(releaseTagLabels.filter((tag) => labels.has(tag.toLowerCase())));
+}
+
+export function matchesReleaseTags(file: RawSearchResult, tags: readonly ReleaseTag[]): boolean {
+  if (!tags.length) return true;
+  const available = releaseTags(file);
+  return tags.every((tag) => available.has(tag));
 }
 
 // ============================================================================
@@ -490,8 +544,13 @@ export function releaseSummary(result: RawSearchResult | null): ReleaseSummary {
   const effectiveSeeders =
     typeof result.seeders === 'number' ? result.seeders : parsed.extractedSeeders;
 
+  const isStream = resultSource(result) === 'stream';
   const isFshare = resultSource(result) === 'fshare';
-  const health = isInstant
+  const health = isStream
+    ? result.delivery_kind === 'hls_stream'
+      ? 'HLS → MKV'
+      : 'Direct HTTP'
+    : isInstant
     ? badgeCode
       ? `⚡ ${badgeCode} Instant`
       : '⚡ Instant'
@@ -506,9 +565,7 @@ export function releaseSummary(result: RawSearchResult | null): ReleaseSummary {
             : 'Unknown';
 
   const effectiveSize =
-    typeof result.size === 'number' && result.size > 0
-      ? result.size
-      : (parsed.extractedSizeBytes ?? 0);
+    releaseSize(result) ?? parsed.extractedSizeBytes ?? 0;
   const size = effectiveSize > 0 ? formatResultSize(effectiveSize) : 'Size unavailable';
 
   const rawMatchType = result.match_type ?? result.matchType;
@@ -535,8 +592,8 @@ export function releaseSummary(result: RawSearchResult | null): ReleaseSummary {
     result.resolution ??
     parsed.structuredTags.find((tag) => tag.category === 'resolution')?.label;
 
-  const extraTags = (result.quality_tags ?? parsed.qualityTags)
-    .filter((tag) => ['DV', 'HDR10+', 'HDR', 'REMUX', 'Atmos', 'VietDub', 'VietSub'].includes(tag))
+  const extraTags = [...releaseTags(result, parsed.qualityTags)]
+    .filter((tag) => ['DV', 'HDR10+', 'HDR', 'REMUX', 'Atmos', 'VIE.DUB', 'VIE.SUB'].includes(tag))
     .filter(
       (tag) =>
         typeof baseQuality !== 'string' || !baseQuality.toLowerCase().includes(tag.toLowerCase()),
@@ -564,34 +621,34 @@ export function releaseSummary(result: RawSearchResult | null): ReleaseSummary {
 /**
  * Releases from a season's torrent packages that pass `filter`.
  * With `episode`: only packages covering it, resolved to the per-episode file
- * (or the package result with that file index). Without: single-episode
- * packages resolve to that episode, multi-episode ones become package
- * selections (`packageSelection: true`, `coveredEpisodes`).
+ * (or the package result with that file index). Without: keep the whole
+ * package even if only one episode has been identified so far.
  */
 export function seasonPackageReleases(
   season: SmartSearchSeasonLike | null | undefined,
   filter: SourceFilter,
   episode?: number,
 ): RawSearchResult[] {
-  return (season?.packages ?? [])
+  if (!season) return [];
+  return (season.packages ?? [])
     .map((pkg): RawSearchResult | null => {
       if (!pkg.result) return null;
       if (episode === undefined && !isSeasonPackSource(pkg.result)) return null;
       const covered: number[] = pkg.coveredEpisodes ?? pkg.covered_episodes ?? [];
-      const target = episode ?? (covered.length === 1 ? covered[0] : undefined);
       const episodeFiles = pkg.episodeFiles ?? pkg.episode_files ?? {};
       const fileIndices = pkg.fileIndices ?? pkg.file_indices ?? {};
       if (episode !== undefined && !covered.includes(episode)) return null;
-      if (target !== undefined && episodeFiles[target]) return episodeFiles[target];
+      if (episode !== undefined && episodeFiles[episode]) return episodeFiles[episode];
       return {
         ...(pkg.result ?? {}),
-        packageSelection: target === undefined,
+        packageSelection: episode === undefined,
+        _grabTarget: episode === undefined ? { kind: 'season', season: season.season } : undefined,
         coveredEpisodes: covered,
         ...(pkg.packFiles?.length || pkg.result?.packFiles?.length
           ? { packFiles: pkg.packFiles ?? pkg.result?.packFiles }
           : {}),
-        ...(target !== undefined && fileIndices[target] !== undefined
-          ? { file_idx: fileIndices[target] }
+        ...(episode !== undefined && fileIndices[episode] !== undefined
+          ? { file_idx: fileIndices[episode] }
           : {}),
       };
     })
@@ -601,20 +658,29 @@ export function seasonPackageReleases(
     );
 }
 
-/** Any season has a package release or a (non-zero) episode file passing `filter`. */
-export function seasonsHaveReleases(
-  seasons: SmartSearchSeasonLike[],
-  filter: SourceFilter,
-): boolean {
-  return seasons.some(
-    (season) =>
-      seasonPackageReleases(season, filter).length > 0 ||
-      (season?.episodes_grouped ?? []).some(
-        (group) =>
-          group.episode_number !== 0 &&
-          (group.files ?? []).some((file: RawSearchResult) => matchesSourceFilter(file, filter)),
-      ),
-  );
+/** Display-only projection: keep canonical episode order and full pack manifests. */
+export function seasonReleaseView(
+  season: SmartSearchSeasonLike,
+  source: SourceFilter,
+  tags: readonly ReleaseTag[] = [],
+  sort: ReleaseSort = 'recommended',
+  targetEpisode: number | null = null,
+) {
+  const matches = (file: RawSearchResult) => matchesReleaseTags(file, tags);
+  const packages = targetEpisode === null
+    ? rankReleases(seasonPackageReleases(season, source).filter(matches), sort)
+    : [];
+  const episodes = (season.episodes_grouped ?? []).flatMap((ep) => {
+    const number = ep.episode_number ?? ep.episodeNumber;
+    if (number === 0 || (targetEpisode !== null && number !== targetEpisode)) return [];
+    const files = (ep.files ?? []).filter((file) => matchesSourceFilter(file, source));
+    if (targetEpisode === null && typeof number === 'number') {
+      files.push(...seasonPackageReleases(season, source, number));
+    }
+    const releases = rankReleases(files.filter(matches), sort);
+    return !tags.length || releases.length ? [{ ep, releases }] : [];
+  });
+  return { season, packages, episodes };
 }
 
 /** False for whole-package selections. */
@@ -622,25 +688,19 @@ export function isSingleFileRelease(release: RawSearchResult | null | undefined)
   return release?.packageSelection !== true;
 }
 
-/** Summary row for one episode group of a season. `downloaded` holds `SxxEyy` keys. */
+/** Summarize the first visible release without changing the selected order. */
 export function episodeReleaseRow(
   seasonNumber: number,
-  episodeGroup: SmartSearchEpisodeGroupLike | null | undefined,
-  filter: SourceFilter,
-  downloaded: Set<string>,
+  episodeGroup: SmartSearchEpisodeGroupLike,
+  releases: RawSearchResult[],
+  isDownloaded: boolean,
 ): EpisodeReleaseRow {
-  const episodeNumber = Number(episodeGroup?.episode_number ?? episodeGroup?.episodeNumber ?? 0);
+  const episodeNumber = Number(episodeGroup.episode_number ?? episodeGroup.episodeNumber ?? 0);
   const key = `S${String(seasonNumber).padStart(2, '0')}E${String(episodeNumber).padStart(2, '0')}`;
-  const releases = rankReleases(
-    (episodeGroup?.files ?? []).filter((file: RawSearchResult) =>
-      matchesSourceFilter(file, filter),
-    ),
-  );
-  const summary = releases[0] ? releaseSummary(releases[0]) : releaseSummary(null);
-  const isDownloaded = downloaded.has(key);
+  const summary = releaseSummary(releases[0] ?? null);
   return {
     key,
-    title: episodeGroup?.name || `Episode ${episodeNumber}`,
+    title: episodeGroup.name || `Episode ${episodeNumber}`,
     releaseCount: releases.length,
     ...summary,
     downloaded: isDownloaded,
@@ -652,7 +712,6 @@ export function episodeReleaseRow(
 // Normalisation + download fields
 // ============================================================================
 
-const VIE_TAG = /\.vie[. [\-_]/i;
 const HDR_TAG = /\.hdr[. [\-_]/i;
 const DV_TAG = /\.dv[. [\-_]/i;
 
@@ -724,17 +783,8 @@ export function normalizeSearchResult(
     behaviorHints: raw.behavior_hints ?? raw.behaviorHints,
     cached: isCached ? true : raw.cached,
     availability: raw.availability ?? (isCached ? 'cached' : undefined),
-    vietsub:
-      raw.vietsub ??
-      (parsed.qualityTags.includes('VietSub') ||
-        lower.includes('vietsub') ||
-        lower.includes('.sub.')),
-    vietdub:
-      raw.vietdub ??
-      (parsed.qualityTags.includes('VietDub') ||
-        lower.includes('.vie.') ||
-        lower.includes('[vie]') ||
-        VIE_TAG.test(rawInputTitle)),
+    vietsub: raw.vietsub ?? parsed.qualityTags.includes('VietSub'),
+    vietdub: raw.vietdub ?? parsed.qualityTags.includes('VietDub'),
     hdr:
       raw.hdr ??
       (parsed.qualityTags.includes('HDR') ||
@@ -875,26 +925,13 @@ export function formatResultSize(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + units[i];
 }
 
-/**
- * Source tabs to show for a response: All plus every source with results
- * (`response.sources` = per-source counts).
- */
-export function availableSourceTabs(response: {
-  sources?: Record<string, number | SmartSearchSourceStatusLike | undefined>;
-}): Array<[SourceFilter, string]> {
-  const counts = response.sources ?? {};
-  const tabs: Array<[SourceFilter, string]> = [
-    ['all', 'All'],
-    ['fshare', 'Fshare'],
-    ['torrent', 'Torrent'],
-    ['debrid', 'TorBox'],
-  ];
-  return tabs.filter(([id]) => {
-    if (id === 'best' || id === 'all') return true;
-    const val = counts[id];
-    return typeof val === 'number' && val > 0;
-  });
-}
+export const sourceTabs = [
+  ['all', 'All'],
+  ['torrent', 'Torrent'],
+  ['debrid', 'Debrid'],
+  ['stream', 'Stream'],
+  ['fshare', 'Fshare'],
+] as const;
 
 // ============================================================================
 // DebridUI Stream Enrichment for SmartSearchResponseLike
@@ -939,7 +976,7 @@ export function enrichRawResultForDisplay(file: RawSearchResult): RawSearchResul
     ...file,
     raw_title: originalTitle,
     name: decoratedName,
-    size: file.size ?? meta.extractedSizeBytes ?? undefined,
+    size: releaseSize(file) ?? meta.extractedSizeBytes ?? undefined,
     seeders: file.seeders ?? meta.extractedSeeders ?? undefined,
     cached: isCached ? true : file.cached,
     availability: file.availability ?? (isCached ? 'cached' : undefined),
@@ -1012,14 +1049,18 @@ export function adaptSearchRowToRaw(
   const originLabel = readableOrigins.length > 0 ? readableOrigins.join(', ') : undefined;
 
   const meta = parseDebridStreamMeta(row.name, originLabel);
+  const isStream = row.delivery_kind === 'hls_stream' || row.delivery_kind === 'direct_stream';
   const isCachedDebrid =
-    row.cache.kind === 'cached' || tier === 'cached_debrid' || meta.debridCacheState === 'instant';
+    !isStream &&
+    (row.cache.kind === 'cached' || tier === 'cached_debrid' || meta.debridCacheState === 'instant');
 
-  const canonicalSource: ResultSource = isCachedDebrid
-    ? 'debrid'
-    : tier === 'fshare_vip' || hasFshareSource
-      ? 'fshare'
-      : 'torrent';
+  const canonicalSource: ResultSource = isStream
+    ? 'stream'
+    : isCachedDebrid
+      ? 'debrid'
+      : tier === 'fshare_vip' || hasFshareSource
+        ? 'fshare'
+        : 'torrent';
 
   const debridProviderName: DebridProviderName | null =
     row.cache.kind === 'cached'
@@ -1084,7 +1125,8 @@ export function adaptSearchRowToRaw(
     provider: providerSlug,
     provider_id: canonicalSource,
     indexer: mergedIndexer,
-    seeders: row.seeders ?? meta.extractedSeeders ?? undefined,
+    seeders: isStream ? undefined : (row.seeders ?? meta.extractedSeeders ?? undefined),
+    delivery_kind: row.delivery_kind,
     leechers: undefined,
     info_hash: undefined,
     download_ref: candidateId,
@@ -1234,9 +1276,9 @@ export function groupSearchRowsToLegacyResponse(
     } else if (coverage.kind === 'season_pack' || coverage.kind === 'multi_season') {
       const numbers = coverage.kind === 'season_pack' ? [coverage.season] : coverage.seasons;
       for (const number of new Set(numbers.filter((n) => Number.isInteger(n) && n > 0))) {
-        const seasonFiles = (file.packFiles ?? []).filter(
-          (pf) => pf.season === number || (pf.season == null && numbers.length === 1),
-        );
+        const seasonFiles = (file.packFiles ?? [])
+          .filter((pf) => pf.season === number || (pf.season == null && numbers.length === 1))
+          .map((pf) => (pf.season == null ? { ...pf, season: number } : pf));
         const verifiedEpisodes = [
           ...new Set(
             seasonFiles
@@ -1253,12 +1295,22 @@ export function groupSearchRowsToLegacyResponse(
             episodeFiles[epNum] = {
               ...file,
               name: pf.name,
-              raw_title: pf.path || pf.name,
+              raw_title: pf.name,
+              // A manifest file can differ from the rest of the pack. Keep its acquisition and
+              // verdict, but do not pass the pack filename's language/video tags down to it.
+              quality_tags: undefined,
+              vietsub: undefined,
+              vietdub: undefined,
+              hdr: undefined,
+              dolby_vision: undefined,
+              resolution: undefined,
+              quality: undefined,
+              quality_name: undefined,
               size: pf.size_bytes,
               file_idx: pf.file_id ?? undefined,
               packageSelection: false,
               coveredEpisodes: [epNum],
-              packFiles: undefined,
+              packFiles: [pf],
             };
           }
         }
