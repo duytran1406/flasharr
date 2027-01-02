@@ -524,8 +524,8 @@
     },
     {
       id: 'stremio',
-      title: 'Stremio Addons',
-      summary: 'Install and prioritize manifest addons for streaming and torrent release search.',
+      title: 'Stream sources',
+      summary: 'Manage Stremio, authorized JSON APIs, trusted Nuvio plugins, and official YouTube metadata.',
       statusText: 'Addons',
       accent: '#9966CC',
       bg: 'radial-gradient(70% 60% at 15% 0%, color-mix(in srgb, #9966CC 8%, transparent), transparent 70%)',

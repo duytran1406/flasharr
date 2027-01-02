@@ -139,3 +139,20 @@ mod tests {
         assert!(Settings::parse(serde_json::json!({"base_url":"https://example.com"})).is_ok());
     }
 }
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    #[test]
+    fn encrypted_field_merge_and_text_mirrors_parse() -> Result<(), CoreError> {
+        let config = Settings::parse(
+            serde_json::json!({"base_url":"https://example.com/api","mirror_urls":"[\"https://mirror.example.com/api\"]","headers":"{\"Authorization\":\"synthetic\"}","aes_key":"00".repeat(32)}),
+        )?;
+        assert_eq!(config.mirror_urls.len(), 1);
+        assert_eq!(
+            config.headers.get("Authorization").map(String::as_str),
+            Some("synthetic")
+        );
+        Ok(())
+    }
+}
